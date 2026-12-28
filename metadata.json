@@ -1,0 +1,6 @@
+{
+  "name": "បញ្ញាសិក្សា",
+  "description": "ប្រព័ន្ធ AI ស្រាវជ្រាវ និងដោះស្រាយមេរៀនយ៉ាងត្រឹមត្រូវ ជាមួយការផ្ទៀងផ្ទាត់ជំហាន និងប្រភពឯកសារយោង។",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
