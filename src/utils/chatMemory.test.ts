@@ -5,7 +5,9 @@ import {
   classifyTaskSpecialty,
   extractRememberedQuestions,
   filterSafeImageResults,
+  isSimpleGreeting,
   resolveEffectiveRequestMode,
+  resolveThinkingLevel,
   shouldEnableWebSearch,
   shouldFetchLessonImages,
   shouldFetchPublicResearch,
@@ -69,38 +71,63 @@ test('buildMemoryPromptContext formats numbered memory list and skips empty inpu
   assert.match(ctx, /2\. ដោះស្រាយ 2x = 6/);
 });
 
-test('resolveEffectiveRequestMode routes auto, fast, deep, and canvas modes accurately', () => {
-  assert.deepEqual(resolveEffectiveRequestMode('fast', 'បង្កើតវេបសាយលក់កាហ្វេ'), {
+test('resolveEffectiveRequestMode routes auto, fast, deep, and all specialist skills accurately', () => {
+  assert.deepEqual(resolveEffectiveRequestMode('fast', 'Write Python code'), {
     mode: 'fast',
     useCanvas: false,
+    specialty: 'coding',
   });
   assert.deepEqual(resolveEffectiveRequestMode('deep', 'សួរស្តី'), {
     mode: 'deep',
     useCanvas: false,
+    specialty: 'casual',
   });
-  assert.deepEqual(resolveEffectiveRequestMode('canvas', 'ជួយធ្វើទំព័រដើម'), {
+  assert.deepEqual(resolveEffectiveRequestMode('code', 'Build a REST API in Node'), {
     mode: 'deep',
-    useCanvas: true,
+    useCanvas: false,
+    specialty: 'coding',
+  });
+  assert.deepEqual(resolveEffectiveRequestMode('writing', 'Polish my email'), {
+    mode: 'deep',
+    useCanvas: false,
+    specialty: 'essay',
+  });
+  assert.deepEqual(resolveEffectiveRequestMode('quiz', 'Photosynthesis'), {
+    mode: 'deep',
+    useCanvas: false,
+    specialty: 'quiz',
+  });
+  assert.deepEqual(resolveEffectiveRequestMode('translate', 'Good morning to Khmer'), {
+    mode: 'fast',
+    useCanvas: false,
+    specialty: 'translate',
+  });
+  assert.deepEqual(resolveEffectiveRequestMode('data', 'Summarize these sales rows'), {
+    mode: 'deep',
+    useCanvas: false,
+    specialty: 'data',
   });
   assert.deepEqual(resolveEffectiveRequestMode('auto', 'សួរស្តី'), {
     mode: 'fast',
     useCanvas: false,
+    specialty: 'casual',
   });
-  assert.deepEqual(resolveEffectiveRequestMode('auto', 'ជួយបង្កើតវេបសាយហាងផ្កាឲ្យស្អាត'), {
+  assert.deepEqual(resolveEffectiveRequestMode('auto', 'Create a quiz about algebra'), {
     mode: 'deep',
-    useCanvas: true,
+    useCanvas: false,
+    specialty: 'quiz',
   });
   assert.deepEqual(resolveEffectiveRequestMode('auto', 'ស្រាវជ្រាវអំពីប្រវត្តិអង្គរវត្តឲ្យលម្អិត'), {
     mode: 'deep',
     useCanvas: false,
+    specialty: 'research',
   });
 });
 
-test('shouldFetchLessonImages detects requests for real pictures or diagrams outside Canvas and image gen', () => {
+test('shouldFetchLessonImages detects requests for real pictures or diagrams outside image gen', () => {
   assert.equal(shouldFetchLessonImages('ពន្យល់មេរៀនរុក្ខជាតិ ហើយដាក់រូបភាពឲ្យមើលផង', false), true);
   assert.equal(shouldFetchLessonImages('Show a diagram of the solar system', false), true);
   assert.equal(shouldFetchLessonImages('បង្កើតរូបភាពឆ្មាគួរឲ្យស្រឡាញ់', false), false);
-  assert.equal(shouldFetchLessonImages('ដាក់រូបភាពក្នុងវេបសាយ', true), false);
   assert.equal(shouldFetchLessonImages('ដោះស្រាយ 2x + 4 = 10', false), false);
 });
 
@@ -110,21 +137,26 @@ test('shouldGenerateFreeImage and classifyTaskSpecialty route specialties accura
   assert.equal(shouldGenerateFreeImage('ពន្យល់មេរៀនរស្មីសំយោគ និងដាក់រូបភាពពិត', false), false);
   assert.equal(classifyTaskSpecialty('តែងសេចក្តីអំពីការអានសៀវភៅ', false), 'essay');
   assert.equal(classifyTaskSpecialty('សរសេរកូដ Python គណនា Fibonacci', false), 'coding');
+  assert.equal(classifyTaskSpecialty('Create flashcards for biology chapter 1', false), 'quiz');
+  assert.equal(classifyTaskSpecialty('Translate Hello to Khmer with IPA', false), 'translate');
+  assert.equal(classifyTaskSpecialty('Analyze this CSV and give Excel formulas', false), 'data');
   assert.equal(classifyTaskSpecialty('និយាយលេងសើចបន្តិចមកបង', false), 'casual');
   assert.equal(classifyTaskSpecialty('បង្កើតរូបភាពតុក្កតាខ្មែរ', false), 'image_gen');
   assert.equal(classifyTaskSpecialty('ស្រាវជ្រាវអំពីប្រវត្តិអង្គរវត្ត', false), 'research');
   assert.equal(classifyTaskSpecialty('ដោះស្រាយលំហាត់ 2x + 3 = 9', false), 'study');
 });
 
-test('shouldFetchPublicResearch triggers only for factual research queries and skips essays/jokes/coding', () => {
+test('shouldFetchPublicResearch triggers only for factual research queries and skips specialist non-research modes', () => {
   assert.equal(shouldFetchPublicResearch('សួរស្តី', 'fast', false), false);
   assert.equal(shouldFetchPublicResearch('និទានរឿងកំប្លែងខ្លីមួយ', 'deep', false), false);
   assert.equal(shouldFetchPublicResearch('តែងសេចក្តីអំពីការគោរពឪពុកម្ដាយ', 'deep', false), false);
   assert.equal(shouldFetchPublicResearch('សរសេរកូដ JavaScript todo app', 'deep', false), false);
+  assert.equal(shouldFetchPublicResearch('Create a quiz about DNA', 'deep', false), false);
+  assert.equal(shouldFetchPublicResearch('Translate Thank you to Khmer', 'fast', false), false);
+  assert.equal(shouldFetchPublicResearch('Analyze this CSV file', 'deep', false), false);
   assert.equal(shouldFetchPublicResearch('បង្កើតរូបភាពនាគមាស', 'deep', false), false);
   assert.equal(shouldFetchPublicResearch('ស្រាវជ្រាវអំពីបារាយណ៍សម័យអង្គរ', 'fast', false), true);
   assert.equal(shouldFetchPublicResearch('ពន្យល់ដំណើរការរស្មីសំយោគ', 'deep', false), true);
-  assert.equal(shouldFetchPublicResearch('បង្កើតវេបសាយ', 'deep', true), false);
 });
 
 test('filterSafeImageResults keeps only valid deduplicated https entries up to limit', () => {
@@ -162,3 +194,62 @@ test('filterSafeImageResults keeps only valid deduplicated https entries up to l
   assert.equal(res[1].title, 'Bayon');
 });
 
+test('isSimpleGreeting detects Khmer variants and multilingual greetings without catching real tasks', () => {
+  assert.equal(isSimpleGreeting('សួរស្តី'), true);
+  assert.equal(isSimpleGreeting('សួស្តីបង'), true);
+  assert.equal(isSimpleGreeting('ជំរាបសួរ'), true);
+  assert.equal(isSimpleGreeting('hi'), true);
+  assert.equal(isSimpleGreeting('Hello ZYROAI!'), true);
+  assert.equal(isSimpleGreeting('Thank you so much'), true);
+  assert.equal(isSimpleGreeting('こんにちは'), true);
+  assert.equal(isSimpleGreeting('សួរស្តី ជួយដោះស្រាយ 2x + 5 = 11'), false);
+  assert.equal(isSimpleGreeting('Hello, write a Python script for sorting'), false);
+});
+
+test('resolveThinkingLevel keeps greetings minimal, short tasks low, and 1000+ char or deep tasks medium', () => {
+  assert.equal(
+    resolveThinkingLevel({ text: 'សួរស្តី', mode: 'fast', specialty: 'casual' }),
+    'minimal'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'hi', mode: 'deep', specialty: 'casual' }),
+    'minimal'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'Write a JS reverse string helper', mode: 'deep', specialty: 'coding' }),
+    'low'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'Debug this async race condition in Node', mode: 'deep', specialty: 'coding' }),
+    'medium'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'a'.repeat(1100), mode: 'deep', specialty: 'casual' }),
+    'medium'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'Solve x^2 - 5x + 6 = 0', mode: 'fast', specialty: 'study', mathCoachMode: true }),
+    'medium'
+  );
+});
+
+test('security mode and defensive intent route to Security Shield brain', () => {
+  assert.deepEqual(resolveEffectiveRequestMode('security', 'Check my Express API for SQL risks'), {
+    mode: 'deep',
+    useCanvas: false,
+    specialty: 'security',
+  });
+  assert.equal(
+    classifyTaskSpecialty('ជួយឆែកកូដការពារវេបសាយខ្ញុំកុំឱ្យមានចន្លោះប្រហោង', false),
+    'security'
+  );
+  assert.equal(
+    classifyTaskSpecialty('Audit this website security for XSS and CSRF', false),
+    'security'
+  );
+  assert.equal(shouldEnableWebSearch('Check my website security', 'deep'), false);
+  assert.equal(
+    resolveThinkingLevel({ text: 'Review auth middleware', mode: 'deep', specialty: 'security' }),
+    'medium'
+  );
+});

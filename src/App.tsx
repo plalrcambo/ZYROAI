@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutTemplate, PanelLeft, Plus } from 'lucide-react';
+import { PanelLeft, Plus } from 'lucide-react';
 import type {
   AssistantMode,
   ChatAttachment,
@@ -19,20 +19,19 @@ import {
   upsertConversation,
 } from './utils/chatStorage';
 import { resolveEffectiveRequestMode } from './utils/chatMemory';
-import { extractCanvasHtml } from './utils/canvasHelper';
 import { isPraiseMessage } from './utils/textQuality';
+import zyroIcon from './assets/images/zyroai_site_icon_1798559063728.jpg';
+import { ZyroLogo } from './components/ZyroLogo';
 import { ChatSidebar } from './components/ChatSidebar';
 import { ChatMessageItem } from './components/ChatMessageItem';
 import { ChatComposer, type TextReferenceAttachment } from './components/ChatComposer';
-import { CanvasPreview } from './components/CanvasPreview';
 import { WelcomeIntro } from './components/WelcomeIntro';
-import mascotAvatar from './assets/images/mascot_avatar_1798362508378.jpg';
 
 const QUICK_PROMPTS = [
-  'Explain quantum computing in simple terms with a real example',
-  'Create a serene anime sunrise illustration of Angkor Wat',
-  'Solve step-by-step: x^2 - 5x + 6 = 0',
-  'Build a modern specialty coffee shop website in Canvas',
+  'Write a clean TypeScript debounce hook with unit tests',
+  'Audit my website code or PDF and harden its security',
+  'Create an interactive quiz and flashcards about photosynthesis',
+  'Translate "Nice to meet you" to Khmer with IPA and reading guide',
 ];
 
 export default function App() {
@@ -52,8 +51,6 @@ export default function App() {
 
   const [draft, setDraft] = useState('');
   const [assistantMode, setAssistantMode] = useState<AssistantMode>('auto');
-  const [canvasOpen, setCanvasOpen] = useState(false);
-  const [activeCanvasHtml, setActiveCanvasHtml] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<ChatAttachment | null>(null);
   const [textRef, setTextRef] = useState<TextReferenceAttachment | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
@@ -63,8 +60,9 @@ export default function App() {
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (isStreaming) return;
     saveConversationsToStorage(conversations);
-  }, [conversations]);
+  }, [conversations, isStreaming]);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeId) ?? null,
@@ -75,12 +73,14 @@ export default function App() {
   const lastMessageContentLength = messages[messages.length - 1]?.content.length ?? 0;
 
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length === 0) return;
+    const rafId = window.requestAnimationFrame(() => {
       bottomAnchorRef.current?.scrollIntoView({
         behavior: isStreaming ? 'auto' : 'smooth',
         block: 'end',
       });
-    }
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [messages.length, lastMessageContentLength, isStreaming]);
 
   const handleNewChat = () => {
@@ -90,8 +90,6 @@ export default function App() {
     setDraft('');
     setAttachment(null);
     setTextRef(null);
-    setActiveCanvasHtml(null);
-    setCanvasOpen(false);
     setActiveId(null);
   };
 
@@ -107,35 +105,17 @@ export default function App() {
     setActiveId(id);
     const found = conversations.find((c) => c.id === id);
     if (found) setAssistantMode(found.assistantMode ?? found.mode ?? 'auto');
-    setActiveCanvasHtml(null);
-    setCanvasOpen(false);
   };
 
   const handleDeleteChat = (id: string) => {
     setConversations((prev) => deleteConversationById(prev, id));
     if (activeId === id) {
       setActiveId(null);
-      setActiveCanvasHtml(null);
-      setCanvasOpen(false);
-    }
-  };
-
-  const openCanvasWithHtml = (html: string) => {
-    setActiveCanvasHtml(html);
-    setCanvasOpen(true);
-    if (window.innerWidth < 1280) {
-      setDesktopSidebarOpen(false);
     }
   };
 
   const handleAssistantModeChange = (nextMode: AssistantMode) => {
     setAssistantMode(nextMode);
-    if (nextMode === 'canvas') {
-      setCanvasOpen(true);
-      if (window.innerWidth < 1280) {
-        setDesktopSidebarOpen(false);
-      }
-    }
   };
 
   const runChatStream = async (
@@ -143,22 +123,11 @@ export default function App() {
     historyMessages: ChatMessage[],
     selectedAssistantMode: AssistantMode,
     activeAttachment?: ChatAttachment | null,
-    useCanvas: boolean = false,
     extraPromptSuffix?: string
   ) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
-
-    let effectiveCanvas = useCanvas;
-
-    if (effectiveCanvas) {
-      setActiveCanvasHtml(null);
-      setCanvasOpen(true);
-      if (window.innerWidth < 1280) {
-        setDesktopSidebarOpen(false);
-      }
-    }
 
     const assistantId = `ast-${Date.now()}`;
     const assistantPlaceholder: ChatMessage = {
@@ -170,7 +139,7 @@ export default function App() {
       trace: [],
       mode: targetConversation.mode,
       assistantMode: selectedAssistantMode,
-      isCanvas: effectiveCanvas,
+      isCanvas: false,
       createdAt: new Date().toISOString(),
     };
 
@@ -214,7 +183,6 @@ export default function App() {
         body: JSON.stringify({
           mode: targetConversation.mode,
           assistantMode: selectedAssistantMode,
-          canvasMode: effectiveCanvas,
           previousInteractionId: targetConversation.lastInteractionId || undefined,
           messages: apiMessages,
           attachment: activeAttachment
@@ -241,111 +209,125 @@ export default function App() {
 
       const decoder = new TextDecoder();
       let buffer = '';
+      let pendingDelta = '';
+      let deltaRafId: number | null = null;
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
+      const flushPendingDelta = () => {
+        if (deltaRafId !== null) {
+          window.cancelAnimationFrame(deltaRafId);
+          deltaRafId = null;
+        }
+        if (!pendingDelta) return;
+        const chunkToAppend = pendingDelta;
+        pendingDelta = '';
+        updateAssistant((m) => ({ ...m, content: m.content + chunkToAppend }));
+      };
 
-        const chunks = buffer.split('\n\n');
-        buffer = chunks.pop() ?? '';
+      const scheduleDeltaFlush = () => {
+        if (deltaRafId !== null) return;
+        deltaRafId = window.requestAnimationFrame(() => {
+          deltaRafId = null;
+          if (!pendingDelta) return;
+          const chunkToAppend = pendingDelta;
+          pendingDelta = '';
+          updateAssistant((m) => ({ ...m, content: m.content + chunkToAppend }));
+        });
+      };
 
-        for (const chunk of chunks) {
-          const lines = chunk.split('\n');
-          let eventName = 'message';
-          let dataLine = '';
-          for (const line of lines) {
-            if (line.startsWith('event:')) eventName = line.slice(6).trim();
-            else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
-          }
-          if (!dataLine) continue;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
 
-          let payload: Record<string, unknown>;
-          try {
-            payload = JSON.parse(dataLine);
-          } catch {
-            continue;
-          }
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() ?? '';
 
-          if (eventName === 'mode') {
-            const resolvedCanvas = payload.useCanvas === true;
-            const resolvedMode: ResearchMode = payload.mode === 'deep' ? 'deep' : 'fast';
-            effectiveCanvas = resolvedCanvas;
-            if (resolvedCanvas) {
-              setCanvasOpen(true);
-              if (window.innerWidth < 1280) {
-                setDesktopSidebarOpen(false);
-              }
+          for (const chunk of chunks) {
+            const lines = chunk.split('\n');
+            let eventName = 'message';
+            let dataLine = '';
+            for (const line of lines) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
             }
-            updateAssistant((m) => ({
-              ...m,
-              mode: resolvedMode,
-              isCanvas: resolvedCanvas,
-            }));
-          } else if (eventName === 'delta' && typeof payload.text === 'string') {
-            const deltaText = payload.text;
-            updateAssistant((m) => ({ ...m, content: m.content + deltaText }));
-          } else if (eventName === 'trace' && typeof payload.label === 'string') {
-            const step = payload as unknown as ResearchTraceItem;
-            updateAssistant((m) => {
-              const list = m.trace ?? [];
-              if (list.some((t) => t.id === step.id)) return m;
-              return { ...m, trace: [...list, step] };
-            });
-          } else if (eventName === 'sources' && Array.isArray(payload.sources)) {
-            const nextSources = payload.sources as GroundedSource[];
-            updateAssistant((m) => ({ ...m, sources: nextSources }));
-          } else if (eventName === 'images' && Array.isArray(payload.images)) {
-            const nextImages = payload.images as LessonImage[];
-            updateAssistant((m) => ({ ...m, images: nextImages }));
-          } else if (eventName === 'done') {
-            const finalContent = typeof payload.content === 'string' ? payload.content : undefined;
-            const finalInteractionId =
-              typeof payload.interactionId === 'string' && payload.interactionId.trim()
-                ? payload.interactionId.trim()
+            if (!dataLine) continue;
+
+            let payload: Record<string, unknown>;
+            try {
+              payload = JSON.parse(dataLine);
+            } catch {
+              continue;
+            }
+
+            if (eventName === 'mode') {
+              const resolvedMode: ResearchMode = payload.mode === 'deep' ? 'deep' : 'fast';
+              updateAssistant((m) => ({
+                ...m,
+                mode: resolvedMode,
+                isCanvas: false,
+              }));
+            } else if (eventName === 'delta' && typeof payload.text === 'string') {
+              pendingDelta += payload.text;
+              scheduleDeltaFlush();
+            } else if (eventName === 'trace' && typeof payload.label === 'string') {
+              const step = payload as unknown as ResearchTraceItem;
+              updateAssistant((m) => {
+                const list = m.trace ?? [];
+                if (list.some((t) => t.id === step.id)) return m;
+                return { ...m, trace: [...list, step] };
+              });
+            } else if (eventName === 'sources' && Array.isArray(payload.sources)) {
+              const nextSources = payload.sources as GroundedSource[];
+              updateAssistant((m) => ({ ...m, sources: nextSources }));
+            } else if (eventName === 'images' && Array.isArray(payload.images)) {
+              const nextImages = payload.images as LessonImage[];
+              updateAssistant((m) => ({ ...m, images: nextImages }));
+            } else if (eventName === 'done') {
+              flushPendingDelta();
+              const finalContent = typeof payload.content === 'string' ? payload.content : undefined;
+              const finalInteractionId =
+                typeof payload.interactionId === 'string' && payload.interactionId.trim()
+                  ? payload.interactionId.trim()
+                  : undefined;
+              const finalSources = Array.isArray(payload.sources)
+                ? (payload.sources as GroundedSource[])
                 : undefined;
-            const finalSources = Array.isArray(payload.sources)
-              ? (payload.sources as GroundedSource[])
-              : undefined;
-            const finalImages = Array.isArray(payload.images)
-              ? (payload.images as LessonImage[])
-              : undefined;
-            const finalUseCanvas = payload.useCanvas === true || effectiveCanvas;
-            const extractedHtml =
-              finalUseCanvas && finalContent ? extractCanvasHtml(finalContent).html : null;
-            if (extractedHtml) {
-              setActiveCanvasHtml(extractedHtml);
-              setCanvasOpen(true);
+              const finalImages = Array.isArray(payload.images)
+                ? (payload.images as LessonImage[])
+                : undefined;
+              setConversations((prev) =>
+                prev.map((conv) =>
+                  conv.id === withPlaceholder.id
+                    ? {
+                        ...conv,
+                        lastInteractionId: finalInteractionId ?? conv.lastInteractionId,
+                        messages: conv.messages.map((m) =>
+                          m.id === assistantId
+                            ? {
+                                ...m,
+                                content:
+                                  finalContent && finalContent.length > 0 ? finalContent : m.content,
+                                isCanvas: false,
+                                sources: finalSources ?? m.sources,
+                                images: finalImages && finalImages.length > 0 ? finalImages : m.images,
+                              }
+                            : m
+                        ),
+                        updatedAt: new Date().toISOString(),
+                      }
+                    : conv
+                )
+              );
+            } else if (eventName === 'error' && typeof payload.message === 'string') {
+              flushPendingDelta();
+              const message = payload.message;
+              updateAssistant((m) => ({ ...m, error: message }));
             }
-            setConversations((prev) =>
-              prev.map((conv) =>
-                conv.id === withPlaceholder.id
-                  ? {
-                      ...conv,
-                      lastInteractionId: finalInteractionId ?? conv.lastInteractionId,
-                      messages: conv.messages.map((m) =>
-                        m.id === assistantId
-                          ? {
-                              ...m,
-                              content:
-                                finalContent && finalContent.length > 0 ? finalContent : m.content,
-                              isCanvas: finalUseCanvas,
-                              canvasHtml: extractedHtml ?? m.canvasHtml,
-                              sources: finalSources ?? m.sources,
-                              images: finalImages && finalImages.length > 0 ? finalImages : m.images,
-                            }
-                          : m
-                      ),
-                      updatedAt: new Date().toISOString(),
-                    }
-                  : conv
-              )
-            );
-          } else if (eventName === 'error' && typeof payload.message === 'string') {
-            const message = payload.message;
-            updateAssistant((m) => ({ ...m, error: message }));
           }
         }
+      } finally {
+        flushPendingDelta();
       }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
@@ -416,7 +398,6 @@ export default function App() {
       [...baseConv.messages, userMessage],
       assistantMode,
       currentAttachment,
-      resolved.useCanvas,
       extraPrompt
     );
   };
@@ -439,7 +420,7 @@ export default function App() {
       lastInteractionId: undefined,
       title: idx === 0 ? buildConversationTitle(newText) : activeConversation.title,
     };
-    void runChatStream(nextConv, truncated, assistantMode, null, resolved.useCanvas);
+    void runChatStream(nextConv, truncated, assistantMode, null);
   };
 
   const handleRegenerate = () => {
@@ -449,15 +430,13 @@ export default function App() {
     if (lastUserIdx === -1) return;
     const cutIdx = msgs.length - 1 - lastUserIdx;
     const kept = msgs.slice(0, cutIdx + 1);
-    const prevAssistant = msgs[cutIdx + 1];
     const lastUserText = msgs[cutIdx]?.content ?? '';
     const resolved = resolveEffectiveRequestMode(assistantMode, lastUserText);
     void runChatStream(
       { ...activeConversation, mode: resolved.mode, assistantMode, lastInteractionId: undefined },
       kept,
       assistantMode,
-      null,
-      Boolean(prevAssistant?.isCanvas || resolved.useCanvas)
+      null
     );
   };
 
@@ -472,13 +451,9 @@ export default function App() {
     return (
       <WelcomeIntro
         onStartChat={() => setShowIntro(false)}
-        onStartCanvas={() => {
+        onStartCode={() => {
           setShowIntro(false);
-          setAssistantMode('canvas');
-          setCanvasOpen(true);
-          if (window.innerWidth < 1280) {
-            setDesktopSidebarOpen(false);
-          }
+          setAssistantMode('code');
         }}
       />
     );
@@ -520,32 +495,16 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowIntro(true)}
-              className={`flex items-center gap-2 text-[1.16rem] font-extrabold tracking-tight gradient-text-orange-red whitespace-nowrap shrink-0 cursor-pointer ${
+              aria-label="ZYROAI Home"
+              className={`flex items-center shrink-0 cursor-pointer ${
                 desktopSidebarOpen ? 'lg:hidden' : ''
               }`}
             >
-              <img
-                src={mascotAvatar}
-                alt=""
-                aria-hidden="true"
-                className="w-8 h-8 rounded-full object-cover border-2 border-[#D9F2C2] shrink-0"
-              />
-              <span>ZYROAI</span>
+              <ZyroLogo size="sm" />
             </button>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {activeCanvasHtml && !canvasOpen && (
-              <button
-                type="button"
-                onClick={() => setCanvasOpen(true)}
-                className="btn-liquid-glass h-9 px-3.5 text-[0.8rem] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <LayoutTemplate className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Canvas</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={handleNewChat}
@@ -567,11 +526,14 @@ export default function App() {
               <div className="w-full max-w-[760px] space-y-6">
                 <div className="text-center space-y-2.5">
                   <div className="flex justify-center">
-                    <img
-                      src={mascotAvatar}
-                      alt="ZYROAI mascot"
-                      className="w-16 h-16 rounded-full object-cover border-2 border-[#C2EBA0] shadow-[0_4px_0_#C2EBA0]"
-                    />
+                    <div className="w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-[20px] sm:rounded-[22px] overflow-hidden shadow-[0_14px_32px_rgba(2,132,199,0.28)] ring-2 ring-white/95">
+                      <img
+                        src={zyroIcon}
+                        alt="ZYROAI"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover scale-[1.52] select-none"
+                      />
+                    </div>
                   </div>
                   <h1 className="text-[clamp(1.75rem,3.6vw,2.6rem)] font-extrabold leading-[1.2] tracking-[-0.03em] gradient-text-orange-red [text-wrap:balance]">
                     Hi! How can ZYROAI help today?
@@ -630,7 +592,6 @@ export default function App() {
                     onEditResend={handleEditResend}
                     onRegenerate={handleRegenerate}
                     onQuickFollowUp={(prompt) => handleSend(prompt)}
-                    onOpenCanvas={openCanvasWithHtml}
                   />
                 );
               })}
@@ -665,14 +626,6 @@ export default function App() {
           </div>
         )}
       </div>
-
-      {canvasOpen && (
-        <CanvasPreview
-          html={activeCanvasHtml}
-          isStreaming={isStreaming}
-          onClose={() => setCanvasOpen(false)}
-        />
-      )}
     </div>
   );
 }

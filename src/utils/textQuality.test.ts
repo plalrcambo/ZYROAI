@@ -57,9 +57,13 @@ test('isSafePublicHttpsUrl allows public HTTPS hosts and blocks local/private/in
   assert.equal(isSafePublicHttpsUrl('javascript:alert(1)'), false);
 });
 
-test('detectCalloutTone classifies real Khmer punctuation markers', () => {
+test('detectCalloutTone classifies real Khmer punctuation and semantic badge markers', () => {
+  assert.equal(detectCalloutTone('[!CRITICAL] SQL injection risk in query builder'), 'critical');
+  assert.equal(detectCalloutTone('[គ្រោះថ្នាក់] កុំបញ្ចូលទិន្នន័យដោយផ្ទាល់។'), 'critical');
   assert.equal(detectCalloutTone('ព្រមាន! កុំចែករំលែកពាក្យសម្ងាត់។'), 'warning');
   assert.equal(detectCalloutTone('សំខាន់! ពិនិត្យតំណភ្ជាប់ផ្លូវការ។'), 'warning');
+  assert.equal(detectCalloutTone('[!SAFE] Parameterized query protects your database'), 'safe');
+  assert.equal(detectCalloutTone('[ការពារ] បើក HTTPS និង CSP headers។'), 'safe');
   assert.equal(detectCalloutTone('ចំណាំ៖ នេះជាព័ត៌មានយោង។'), 'info');
   assert.equal(detectCalloutTone('គន្លឹះ៖ ហាត់អានឱ្យយឺតៗ។'), 'tip');
   assert.equal(detectCalloutTone('ប្រយោគធម្មតា។'), null);

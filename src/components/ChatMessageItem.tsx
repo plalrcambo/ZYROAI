@@ -12,7 +12,6 @@ import {
   FileText,
   Globe,
   GraduationCap,
-  LayoutTemplate,
   Link2,
   Pencil,
   RefreshCw,
@@ -22,7 +21,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import type { ChatMessage, LessonImage } from '../types';
-import { extractCanvasHtml, stripThaiCharacters } from '../utils/canvasHelper';
+import { stripThaiCharacters } from '../utils/canvasHelper';
 import { classifyTaskSpecialty } from '../utils/chatMemory';
 import { stripUnwantedEmojis } from '../utils/textQuality';
 import {
@@ -30,9 +29,10 @@ import {
   isMathHomeworkPrompt,
   parseTutorBlocks,
 } from '../utils/tutorFlow';
+import zyroIcon from '../assets/images/zyroai_site_icon_1798559063728.jpg';
+import { InteractiveFlashcards, InteractiveQuizCard } from './InteractiveStudyCards';
 import { MathMarkdown } from './MathMarkdown';
 import { ThinkingIndicator } from './ThinkingBanner';
-import mascotAvatar from '../assets/images/mascot_avatar_1798362508378.jpg';
 
 interface ChatMessageItemProps {
   message: ChatMessage;
@@ -43,7 +43,6 @@ interface ChatMessageItemProps {
   onEditResend: (messageId: string, newText: string) => void;
   onRegenerate: () => void;
   onQuickFollowUp: (prompt: string) => void;
-  onOpenCanvas?: (html: string) => void;
 }
 
 export function ChatMessageItem({
@@ -55,7 +54,6 @@ export function ChatMessageItem({
   onEditResend,
   onRegenerate,
   onQuickFollowUp,
-  onOpenCanvas,
 }: ChatMessageItemProps) {
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
@@ -203,26 +201,34 @@ export function ChatMessageItem({
 
   const hasTrace = Boolean(message.trace && message.trace.length > 0);
   const hasSources = Boolean(message.sources && message.sources.length > 0);
-  const parsedCanvas = message.isCanvas ? extractCanvasHtml(message.content) : null;
-  const effectiveCanvasHtml = message.canvasHtml || parsedCanvas?.html || null;
-  const rawDisplayContent = message.isCanvas
-    ? stripUnwantedEmojis(parsedCanvas?.summary || '', allowPraiseEmoji)
-    : stripUnwantedEmojis(stripThaiCharacters(message.content), allowPraiseEmoji);
-  const parsedTutor = message.isCanvas
-    ? { bodyMarkdown: rawDisplayContent, summaryText: null, branches: [] }
-    : parseTutorBlocks(rawDisplayContent);
+  const allowThaiScript = /[\u0E00-\u0E7F]/.test(prevUserText);
+  const rawDisplayContent = stripUnwantedEmojis(
+    allowThaiScript ? message.content : stripThaiCharacters(message.content),
+    allowPraiseEmoji
+  );
+  const parsedTutor = parseTutorBlocks(rawDisplayContent);
   const displayContent = parsedTutor.bodyMarkdown;
-  const specialty = classifyTaskSpecialty(prevUserText, Boolean(message.isCanvas));
-  const isMathCoach = !message.isCanvas && isMathHomeworkPrompt(prevUserText);
+  const specialty = classifyTaskSpecialty(prevUserText, false, message.assistantMode);
+  const isFocusedSkill =
+    message.assistantMode === 'code' ||
+    message.assistantMode === 'writing' ||
+    message.assistantMode === 'quiz' ||
+    message.assistantMode === 'translate' ||
+    message.assistantMode === 'data' ||
+    message.assistantMode === 'security';
+  const isMathCoach = !isFocusedSkill && isMathHomeworkPrompt(prevUserText);
   const replyFinished = Boolean(message.content) && !(isStreaming && isLastAssistant) && !message.error;
   const showStructuredSummary =
     replyFinished &&
-    !message.isCanvas &&
     (Boolean(parsedTutor.summaryText) ||
       isMathCoach ||
       specialty === 'study' ||
       specialty === 'essay' ||
       specialty === 'coding' ||
+      specialty === 'quiz' ||
+      specialty === 'translate' ||
+      specialty === 'data' ||
+      specialty === 'security' ||
       specialty === 'research');
   const effectiveBranches =
     parsedTutor.branches.length > 0
@@ -231,23 +237,56 @@ export function ChatMessageItem({
   const summaryFallback = isMathCoach
     ? 'Use the formula and steps above to try solving it yourself first. Pick any next step below to continue!'
     : specialty === 'essay'
-      ? 'Full structured draft complete: Introduction, Body, and Conclusion. Pick an option below to refine it!'
+      ? 'Writing draft and polish complete. Pick an option below to refine tone, structure, or examples!'
       : specialty === 'coding'
         ? 'The code above is ready to run. Pick an option below to walk through it or add tests!'
-        : specialty === 'research'
-          ? 'Summarized from verified sources. Pick an option below to dig deeper!'
-          : 'Key takeaway ready! Choose a quick follow-up below to continue exploring.';
+        : specialty === 'quiz'
+          ? 'Your interactive quiz and flashcards are ready above. Pick a next step below to keep practicing!'
+          : specialty === 'translate'
+            ? 'Translation and pronunciation guide ready. Pick a follow-up below for examples or formal tone!'
+            : specialty === 'data'
+              ? 'Data analysis complete. Pick an option below for formulas, insights, or chart suggestions!'
+              : specialty === 'security'
+                ? 'Defensive security review ready — apply the hardened code and safeguards above to protect your site.'
+                : specialty === 'research'
+                  ? 'Summarized from verified sources. Pick an option below to dig deeper!'
+                  : 'Key takeaway ready! Choose a quick follow-up below to continue exploring.';
   const summaryBody = parsedTutor.summaryText || summaryFallback;
-  const showThinkingPlaceholder = isStreaming && isLastAssistant && !displayContent && !message.error;
+  const thinkingLabel =
+    specialty === 'image_gen'
+      ? 'Generating image'
+      : specialty === 'security'
+        ? 'Auditing security'
+        : specialty === 'coding'
+          ? 'Writing code'
+          : specialty === 'essay'
+            ? 'Polishing writing'
+            : specialty === 'quiz'
+              ? 'Creating quiz'
+              : specialty === 'translate'
+                ? 'Translating'
+                : specialty === 'data'
+                  ? 'Analyzing data'
+                  : 'Thinking';
+  const showThinkingPlaceholder =
+    isStreaming &&
+    isLastAssistant &&
+    !displayContent &&
+    parsedTutor.quizItems.length === 0 &&
+    parsedTutor.flashcards.length === 0 &&
+    !message.error;
 
   return (
     <div className="flex items-start gap-2.5 sm:gap-3.5 w-full min-w-0">
-      {/* Custom rounded lime-green mascot avatar */}
-      <img
-        src={mascotAvatar}
-        alt="ZYROAI"
-        className="w-8 h-8 sm:w-10 sm:h-10 rounded-full object-cover border-2 border-[#C2EBA0] shadow-[0_2px_0_#C2EBA0] shrink-0"
-      />
+      {/* Custom ZYROAI brand icon avatar */}
+      <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-[10px] sm:rounded-[12px] overflow-hidden shadow-[0_4px_12px_rgba(2,132,199,0.24)] ring-1 ring-white/90 shrink-0">
+        <img
+          src={zyroIcon}
+          alt="ZYROAI"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover scale-[1.52] select-none"
+        />
+      </div>
 
       <div className="flex-1 min-w-0 max-w-full space-y-3">
         {/* Math Coach mode indicator */}
@@ -303,8 +342,8 @@ export function ChatMessageItem({
         {/* Clean HD inline thinking indicator while waiting for first token */}
         {showThinkingPlaceholder && (
           <ThinkingIndicator
-            isCanvas={Boolean(message.isCanvas)}
             isImageGen={specialty === 'image_gen'}
+            label={thinkingLabel}
           />
         )}
 
@@ -331,8 +370,16 @@ export function ChatMessageItem({
           </div>
         )}
 
-        {/* Main formatted answer (hides raw HTML code for Canvas replies) */}
+        {/* Main formatted answer */}
         {displayContent && <MathMarkdown content={displayContent} />}
+
+        {/* Interactive quiz & flashcard blocks when emitted */}
+        {parsedTutor.quizItems.length > 0 && (
+          <InteractiveQuizCard questions={parsedTutor.quizItems} />
+        )}
+        {parsedTutor.flashcards.length > 0 && (
+          <InteractiveFlashcards cards={parsedTutor.flashcards} />
+        )}
 
         {/* Real verified educational photos OR free AI-generated artwork */}
         {message.images && message.images.length > 0 && (
@@ -408,20 +455,6 @@ export function ChatMessageItem({
                 </figure>
               ))}
             </div>
-          </div>
-        )}
-
-        {/* Open live Canvas preview card button when a website was generated */}
-        {effectiveCanvasHtml && onOpenCanvas && (
-          <div>
-            <button
-              type="button"
-              onClick={() => onOpenCanvas(effectiveCanvasHtml)}
-              className="btn-hd-primary h-10 px-4 text-[0.84rem] rounded-full inline-flex items-center gap-2 cursor-pointer"
-            >
-              <LayoutTemplate className="w-4 h-4" aria-hidden="true" />
-              <span>Open Live Website</span>
-            </button>
           </div>
         )}
 
@@ -521,7 +554,11 @@ export function ChatMessageItem({
                   <BookOpenCheck className="w-4 h-4 text-[#46A302]" aria-hidden="true" />
                 </div>
                 <span className="text-[0.88rem] font-extrabold text-[#2B6B00] tracking-tight">
-                  {isMathCoach ? 'Key Takeaway & Next Steps' : 'Summary'}
+                  {isMathCoach
+                    ? 'Key Takeaway & Next Steps'
+                    : specialty === 'security'
+                      ? 'Security Summary & Next Steps'
+                      : 'Summary'}
                 </span>
               </div>
               <div className="text-[0.94rem] leading-[1.9] text-[#1F2937] [&_.study-prose]:text-[0.94rem] [&_.katex-display]:my-2">

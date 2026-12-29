@@ -1,5 +1,21 @@
 export type ResearchMode = 'fast' | 'deep';
-export type AssistantMode = 'auto' | 'fast' | 'deep' | 'canvas';
+export type AssistantMode =
+  | 'auto'
+  | 'fast'
+  | 'deep'
+  | 'security'
+  | 'code'
+  | 'writing'
+  | 'quiz'
+  | 'translate'
+  | 'data';
+
+export interface FlashcardItem {
+  id: string;
+  front: string;
+  back: string;
+  hint?: string;
+}
 
 export interface GroundedSource {
   url: string;

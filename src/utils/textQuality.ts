@@ -89,22 +89,28 @@ export function isSafePublicHttpsUrl(rawUrl: string): boolean {
   return true;
 }
 
-export type CalloutTone = 'warning' | 'info' | 'tip' | null;
+export type CalloutTone = 'critical' | 'warning' | 'info' | 'tip' | 'safe' | null;
 
 /**
- * Detects real Khmer/English punctuation callout markers inside blockquotes
- * so the UI can attach crisp vector icons instead of emojis.
+ * Detects real Khmer/English punctuation & badge callout markers inside blockquotes
+ * so the UI can render vibrant semantic color-coded cards.
  */
 export function detectCalloutTone(plainText: string): CalloutTone {
   const clean = (plainText ?? '').trim();
   if (!clean) return null;
-  if (/^(ព្រមាន!|ប្រុងប្រយ័ត្ន!|សំខាន់!|warning!|important!|caution!)/i.test(clean)) {
+  if (/^(\[!(?:critical|danger|error)\]|\[(?:critical|high|danger|vulnerable|គ្រោះថ្នាក់|ហានិភ័យខ្ពស់)\]|critical[៖:!]|danger[៖:!]|គ្រោះថ្នាក់[៖:!]|ហានិភ័យខ្ពស់[៖:!])/i.test(clean)) {
+    return 'critical';
+  }
+  if (/^(\[!(?:warning|caution)\]|\[(?:warning|medium|caution|ប្រយ័ត្ន)\]|ព្រមាន!|ប្រុងប្រយ័ត្ន!|សំខាន់!|warning[៖:!]|important[៖:!]|caution[៖:!]|ប្រយ័ត្ន[៖:!])/i.test(clean)) {
     return 'warning';
   }
-  if (/^(ចំណាំ[៖:]|ចំណុចសំខាន់[៖:]|note[៖:])/i.test(clean)) {
+  if (/^(\[!(?:safe|fixed|hardened)\]|\[(?:safe|fixed|hardened|ការពារ|ដំណោះស្រាយ)\]|ដំណោះស្រាយការពារ[៖:!]|ការពារ[៖:!]|hardened[៖:!]|fixed[៖:!])/i.test(clean)) {
+    return 'safe';
+  }
+  if (/^(\[!(?:info|note)\]|\[(?:info|note|ចំណាំ|សំខាន់)\]|ចំណាំ[៖:]|ចំណុចសំខាន់[៖:]|note[៖:])/i.test(clean)) {
     return 'info';
   }
-  if (/^(គន្លឹះ[៖:]|ជំហានបន្ទាប់[៖:]|tip[៖:])/i.test(clean)) {
+  if (/^(\[!tip\]|\[(?:tip|key|គន្លឹះ)\]|គន្លឹះ[៖:]|ជំហានបន្ទាប់[៖:]|tip[៖:])/i.test(clean)) {
     return 'tip';
   }
   return null;

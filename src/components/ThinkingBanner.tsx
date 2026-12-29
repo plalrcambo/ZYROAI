@@ -56,22 +56,18 @@ export function HdRingSpinner({
 }
 
 interface ThinkingIndicatorProps {
-  isCanvas?: boolean;
   isImageGen?: boolean;
+  label?: string;
 }
 
 /**
  * Clean light inline thinking indicator: steady HD ring spinner + crisp English label.
  */
 export function ThinkingIndicator({
-  isCanvas = false,
   isImageGen = false,
+  label,
 }: ThinkingIndicatorProps) {
-  const label = isCanvas
-    ? 'Building website'
-    : isImageGen
-      ? 'Generating image'
-      : 'Thinking';
+  const effectiveLabel = label || (isImageGen ? 'Generating image' : 'Thinking');
 
   return (
     <div
@@ -80,7 +76,7 @@ export function ThinkingIndicator({
       className="flex items-center gap-2.5 py-1 text-[0.92rem] font-semibold text-[#347C00]"
     >
       <HdRingSpinner size={23} strokeWidth={3.6} />
-      <span className="leading-[1.4]">{label}</span>
+      <span className="leading-[1.4]">{effectiveLabel}</span>
     </div>
   );
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Home, MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
 import { formatShortDate, type ChatConversation } from '../types';
 import { filterConversations } from '../utils/chatStorage';
-import mascotAvatar from '../assets/images/mascot_avatar_1798362508378.jpg';
+import { ZyroLogo } from './ZyroLogo';
 
 interface ChatSidebarProps {
   conversations: ChatConversation[];
@@ -46,16 +46,9 @@ export function ChatSidebar({
               onGoHome();
               onCloseMobile();
             }}
-            className="flex items-center gap-2 min-w-0 cursor-pointer"
+            className="flex items-center min-w-0 cursor-pointer"
           >
-            <img
-              src={mascotAvatar}
-              alt="ZYROAI"
-              className="w-9 h-9 rounded-full object-cover border-2 border-[#D9F2C2] shrink-0"
-            />
-            <span className="text-[1.16rem] font-extrabold tracking-tight gradient-text-orange-red whitespace-nowrap truncate">
-              ZYROAI
-            </span>
+            <ZyroLogo size="md" />
           </button>
 
           <div className="flex items-center gap-1.5 shrink-0">

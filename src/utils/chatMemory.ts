@@ -7,10 +7,13 @@ import type {
 } from '../types';
 
 export type TaskSpecialty =
-  | 'canvas'
+  | 'security'
   | 'image_gen'
   | 'essay'
   | 'coding'
+  | 'quiz'
+  | 'translate'
+  | 'data'
   | 'study'
   | 'research'
   | 'casual';
@@ -20,40 +23,146 @@ const MAX_REMEMBERED_QUESTIONS = 100;
 const SEARCH_INTENT_REGEX =
   /(https?:\/\/|ស្វែងរក|ស្រាវជ្រាវ|ព័ត៌មានថ្មី|ព័ត៌មានផ្ទាល់|ថ្ងៃនេះ|ឆ្នាំ\s*202\d|ចុងក្រោយ|តម្លៃ|អាកាសធាតុ|ពិន្ទុ|ប្រភព|ឯកសារយោង|ឯកសារពិត|ប្រវត្តិសាស្ត្រ|ប្រវត្តិ|ជីវប្រវត្តិ|វិទ្យាសាស្ត្រ|រកវេបសាយ|វេបសាយ|គេហទំព័រ|top\s*-?\s*up|search|research|latest|news|today|current|weather|price|stock|who won|who is|score|wikipedia|history|fact\s*check|verify)/i;
 
-const CANVAS_INTENT_REGEX =
-  /(បង្កើត\s*វេបសាយ|បង្កើត\s*គេហទំព័រ|ធ្វើ\s*វេបសាយ|ធ្វើ\s*គេហទំព័រ|សរសេរ\s*វេបសាយ|រចនា\s*វេបសាយ|landing\s*page|build\s+a?\s*website|create\s+a?\s*website|web\s*app|portfolio\s+site)/i;
-
 const IMAGE_GEN_INTENT_REGEX =
   /(បង្កើត\s*រូប(?:ភាព)?|គូរ\s*រូប(?:ភាព)?|ច្នៃ\s*រូប(?:ភាព)?|រចនា\s*រូប(?:ភាព)?|ធ្វើ\s*រូប(?:ភាព)?|បង្កើត\s*(?:logo|ឡូហ្គោ|poster|ផូស្ទ័រ|avatar|រូបតុក្កតា)|generate\s+(?:an?\s+)?(?:image|picture|photo|art|illustration|poster|logo)|create\s+(?:an?\s+)?(?:image|picture|art|illustration|poster|logo)|draw\s+(?:a|an|me|the)|ai\s+art)/i;
 
+const QUIZ_INTENT_REGEX =
+  /(កម្រងសំណួរ|សំណួរអនុវត្ត|សំណួរពហុជ្រើសរើស|កាតរំលឹក|បង្កើត\s*លំហាត់|បង្កើត\s*សំណួរ|quiz|flashcards?|multiple[\s-]*choice|mcq|practice\s+test|mock\s+exam)/i;
+
+const TRANSLATE_INTENT_REGEX =
+  /(បកប្រែ|សូរសព្ទ|របៀបអាន|ប្រែភាសា|translate|translation|pronunciation|pronounce|phonetic|ipa\b)/i;
+
+const DATA_INTENT_REGEX =
+  /(វិភាគ\s*ទិន្នន័យ|រូបមន្ត\s*excel|តារាង\s*excel|google\s*sheets?|spreadsheet|\.csv\b|\.tsv\b|pivot\s+table|vlookup|xlookup|sumifs|countifs|analyze\s+(?:this\s+)?(?:csv|data|table|spreadsheet))/i;
+
 const ESSAY_INTENT_REGEX =
-  /(តែង\s*សេចក្តី|តែង\s*សេចក្ដី|សរសេរ\s*អត្ថបទ|តែង\s*រឿង|និទាន\s*រឿង|តែង\s*កំណាព្យ|សុន្ទរកថា|សំបុត្រ|អត្ថបទ\s*វិភាគ|សរសេរ\s*សំណេរ|write\s+an?\s+essay|essay|write\s+a\s+story|poem|speech|composition)/i;
+  /(តែង\s*សេចក្តី|តែង\s*សេចក្ដី|សរសេរ\s*អត្ថបទ|តែង\s*រឿង|និទាន\s*រឿង|តែង\s*កំណាព្យ|សុន្ទរកថា|សំបុត្រ|អ៊ីមែល|របាយការណ៍|កែវេយ្យាករណ៍|អត្ថបទ\s*វិភាគ|សរសេរ\s*សំណេរ|write\s+an?\s+essay|essay|proofread|rewrite|grammar|professional\s+email|write\s+a\s+report|write\s+a\s+story|poem|speech|composition)/i;
+
+const SECURITY_INTENT_REGEX =
+  /(ការពារ\s*(?:វេបសាយ|គេហទំព័រ|ប្រព័ន្ធ|កូដ|ទិន្នន័យ|សុវត្ថិភាព)|សុវត្ថិភាព\s*(?:វេបសាយ|គេហទំព័រ|ប្រព័ន្ធ|កូដ|សាយប័រ)|ចន្លោះប្រហោង|បិទចន្លោះប្រហោង|ឆែក\s*សុវត្ថិភាព|ពង្រឹង\s*សុវត្ថិភាព|ការពារ\s*ពី\s*(?:hack|cyber|ddos|xss|sql)|cyber\s*security|cybersecurity|web\s+security|owasp|vulnerabilit|security\s+(?:audit|review|check|hardening|headers?)|harden(?:ing)?|sql\s+injection|sqli|\bxss\b|\bcsrf\b|\bssrf\b|\bclickjacking\b|\bcsp\b|content-security-policy|\bhsts\b|rate\s+limit(?:ing)?|brute\s*force|ddos\s+protect|sanitize\s+input|cors\s+policy|public-apis|anti-?malware|password\s+hash|bcrypt|argon2|scrypt|jwt\s+security|auth(?:entication)?\s+hardening|secret\s+leak)/i;
 
 const CODING_INTENT_REGEX =
-  /(សរសេរ\s*កូដ|កែ\s*កូដ|បង្កើត\s*កម្មវិធី|បង្កើត\s*app|python|javascript|typescript|react|html|css|sql|java|c\+\+|php|node\.?js|algorithm|debug|function|api|script|code)/i;
+  /(សរសេរ\s*កូដ|កែ\s*កូដ|បង្កើត\s*កម្មវិធី|បង្កើត\s*app|បង្កើត\s*វេបសាយ|បង្កើត\s*គេហទំព័រ|ធ្វើ\s*វេបសាយ|python|javascript|typescript|react|html|css|sql|java|c\+\+|php|node\.?js|algorithm|debug|refactor|function|api|script|code|bug\b|error\b)/i;
 
 const STUDY_INTENT_REGEX =
-  /(មេរៀន|ដោះស្រាយ\s*លំហាត់|លំហាត់|ពន្យល់\s*មេរៀន|ពន្យល់|សិក្សា|រៀន|រូបមន្ត|អាំងតេក្រាល|ដេរីវេ|សមីការ|គណិត|រូបវិទ្យា|គីមី|ជីវវិទ្យា|រស្មីសំយោគ|អក្សរសាស្ត្រ|សូរសព្ទ|របៀបអាន|បកប្រែ|lesson|homework|solve|explain|formula|math|physics|chemistry|biology|study|pronunc|phonetic)/i;
+  /(មេរៀន|ដោះស្រាយ\s*លំហាត់|លំហាត់|ពន្យល់\s*មេរៀន|ពន្យល់|សិក្សា|រៀន|រូបមន្ត|អាំងតេក្រាល|ដេរីវេ|សមីការ|គណិត|រូបវិទ្យា|គីមី|ជីវវិទ្យា|រស្មីសំយោគ|អក្សរសាស្ត្រ|lesson|homework|solve|explain|formula|math|physics|chemistry|biology|study)/i;
+
+const SIMPLE_GREETING_REGEX =
+  /^(?:សួរ?ស្តី|សួស្ដី|ជម្រាបសួរ|ជំរាបសួរ|អរុណសួស្តី|ទិវាសួស្តី|សាយ័ន្តសួស្តី|រាត្រីសួស្តី|ហេឡូ|ហាយ|អរគុណ(?:\s*ច្រើន)?|សុំទោស|លាហើយ|សុខសប្បាយជាទេ|hi|hello|hey|yo|sup|heya|good\s+(?:morning|afternoon|evening|night)|how\s+are\s+you(?:\s+doing)?|what'?s\s+up|thanks?|thank\s+you(?:\s+so\s+much)?|bye|goodbye|ok(?:ay)?|nice|great|awesome|cool|bonjour|salut|hola|こんにちは|おはよう|こんばんは|ありがとう|안녕하세요|你好|谢谢|สวัสดี|ขอบคุณ|xin\s+chào|cảm\s+ơn)(?:\s*(?:បង|អូន|លោកគ្រូ|អ្នកគ្រូ|មិត្ត)|\s+(?:ai|zyroai|bro|sis|friend|there))?[\s!?.,។៖~]*$/i;
 
 const CASUAL_INTENT_REGEX =
-  /^(សួស្តី|សួស្ដី|ជម្រាបសួរ|ហេឡូ|អរគុណ|ល្អណាស់|លេងសើច|និយាយលេង|រឿងកំប្លែង|កំប្លែង|hello|hi|hey|yo|thanks|thank you|joke|tell me a joke)/i;
+  /^(សួរ?ស្តី|សួស្ដី|ជម្រាបសួរ|ជំរាបសួរ|អរុណសួស្តី|រាត្រីសួស្តី|ហេឡូ|ហាយ|អរគុណ|ល្អណាស់|លេងសើច|និយាយលេង|រឿងកំប្លែង|កំប្លែង|hello|hi|hey|yo|thanks|thank you|joke|tell me a joke|bonjour|hola|こんにちは|안녕하세요|你好|สวัสดี|xin chào)/i;
+
+const COMPLEX_CODE_REGEX =
+  /(debug|refactor|architect|architecture|optimi[sz]e|concurrency|async|race\s+condition|security|database|sql|schema|unit\s+test|algorithm|big[\s-]?o|complexity|full[\s-]?stack|api|auth|កែ\s*កូដ|វិភាគ\s*កូដ)/i;
 
 const DEEP_INTENT_REGEX =
-  /(ស្រាវជ្រាវ|វិភាគ|លម្អិត|ស៊ីជម្រៅ|ផ្ទៀងផ្ទាត់|ប្រៀបធៀប|ផែនការ|យុទ្ធសាស្ត្រ|សរសេរកូដ|កូដ|តែងសេចក្តី|តែងសេចក្ដី|អាំងតេក្រាល|ដេរីវេ|រូបមន្ត|រូបវិទ្យា|គីមី|ជីវវិទ្យា|សេដ្ឋកិច្ច|architecture|algorithm|debug|essay|proof|analyze|compare|research|deep)/i;
+  /(ស្រាវជ្រាវ|វិភាគ|លម្អិត|ស៊ីជម្រៅ|ផ្ទៀងផ្ទាត់|ប្រៀបធៀប|ផែនការ|យុទ្ធសាស្ត្រ|សរសេរកូដ|កូដ|តែងសេចក្តី|តែងសេចក្ដី|អាំងតេក្រាល|ដេរីវេ|រូបមន្ត|រូបវិទ្យា|គីមី|ជីវវិទ្យា|សេដ្ឋកិច្ច|architecture|algorithm|debug|refactor|essay|proof|analyze|compare|research|deep|spreadsheet|csv|excel)/i;
 
 const IMAGE_INTENT_REGEX =
   /(រូបភាពពិត|ដាក់រូប(?:ភាព)?ពិត|បង្ហាញរូប(?:ភាព)?|រូបភាព|ដាក់រូប|មានរូប|រូបមើល|រូបគំរូ|ដ្យាក្រាម|photo|picture|image|diagram|visual)/i;
+
+export type ThinkingLevel = 'minimal' | 'low' | 'medium';
+
+export const LONG_PROMPT_CHAR_THRESHOLD = 1000;
+
+/**
+ * Returns true only for standalone greetings, thanks, or short pleasantries
+ * with no extra question/task attached, so the server can respond instantaneously.
+ */
+export function isSimpleGreeting(text: string): boolean {
+  const clean = (text ?? '').trim();
+  if (!clean || clean.length > 48) return false;
+  return SIMPLE_GREETING_REGEX.test(clean);
+}
+
+/**
+ * Chooses the fastest thinking_level that still preserves high accuracy:
+ * - 'minimal' for greetings, casual chat, and short fast prompts (near-instant TTFT)
+ * - 'low' for everyday explanations, short code, writing, quizzes, and moderate data tasks
+ * - 'medium' for 1000+ character prompts, Pro/deep mode, math coaching, complex code, and phonetics
+ */
+export function resolveThinkingLevel(opts: {
+  text: string;
+  mode: ResearchMode;
+  specialty: TaskSpecialty;
+  mathCoachMode?: boolean;
+  revealFullAnswer?: boolean;
+  needsPhoneticPrecision?: boolean;
+}): ThinkingLevel {
+  const clean = (opts.text ?? '').trim();
+  const len = clean.length;
+
+  if (isSimpleGreeting(clean)) return 'minimal';
+
+  if (
+    len >= LONG_PROMPT_CHAR_THRESHOLD ||
+    opts.mathCoachMode ||
+    opts.revealFullAnswer
+  ) {
+    return 'medium';
+  }
+
+  if (opts.specialty === 'casual' && opts.mode === 'fast') {
+    return 'minimal';
+  }
+
+  if (opts.specialty === 'translate') {
+    return opts.needsPhoneticPrecision || len >= 280 ? 'medium' : 'minimal';
+  }
+
+  if (opts.specialty === 'security') {
+    return 'medium';
+  }
+
+  if (opts.specialty === 'coding') {
+    if (len >= 600 || COMPLEX_CODE_REGEX.test(clean)) return 'medium';
+    return 'low';
+  }
+
+  if (opts.mode === 'deep') {
+    return len >= 250 || opts.specialty === 'research' || opts.specialty === 'data'
+      ? 'medium'
+      : 'low';
+  }
+
+  if (
+    opts.specialty === 'essay' ||
+    opts.specialty === 'quiz' ||
+    opts.specialty === 'data' ||
+    opts.specialty === 'study' ||
+    len >= 320
+  ) {
+    return 'low';
+  }
+
+  return 'minimal';
+}
 
 /**
  * Classifies the user's request so the AI applies the right specialty skill
  * and NEVER glues random unrelated Wikipedia sources onto creative/casual/coding replies.
  */
-export function classifyTaskSpecialty(text: string, useCanvas: boolean): TaskSpecialty {
-  if (useCanvas) return 'canvas';
+export function classifyTaskSpecialty(
+  text: string,
+  _useCanvas: boolean = false,
+  selectedMode?: AssistantMode
+): TaskSpecialty {
+  if (selectedMode === 'security') return 'security';
+  if (selectedMode === 'code') return 'coding';
+  if (selectedMode === 'writing') return 'essay';
+  if (selectedMode === 'quiz') return 'quiz';
+  if (selectedMode === 'translate') return 'translate';
+  if (selectedMode === 'data') return 'data';
+
   const clean = (text ?? '').trim();
   if (!clean) return 'casual';
-  if (CANVAS_INTENT_REGEX.test(clean)) return 'canvas';
+  if (isSimpleGreeting(clean)) return 'casual';
   if (IMAGE_GEN_INTENT_REGEX.test(clean)) return 'image_gen';
+  if (SECURITY_INTENT_REGEX.test(clean)) return 'security';
+  if (QUIZ_INTENT_REGEX.test(clean)) return 'quiz';
+  if (DATA_INTENT_REGEX.test(clean)) return 'data';
+  if (TRANSLATE_INTENT_REGEX.test(clean)) return 'translate';
   if (ESSAY_INTENT_REGEX.test(clean)) return 'essay';
   if (CODING_INTENT_REGEX.test(clean) && !SEARCH_INTENT_REGEX.test(clean)) return 'coding';
   if (SEARCH_INTENT_REGEX.test(clean)) return 'research';
@@ -65,8 +174,7 @@ export function classifyTaskSpecialty(text: string, useCanvas: boolean): TaskSpe
 /**
  * Decides whether to generate a brand-new bespoke free AI image right inside chat.
  */
-export function shouldGenerateFreeImage(text: string, useCanvas: boolean): boolean {
-  if (useCanvas) return false;
+export function shouldGenerateFreeImage(text: string, _useCanvas: boolean = false): boolean {
   const clean = (text ?? '').trim();
   if (!clean) return false;
   return IMAGE_GEN_INTENT_REGEX.test(clean);
@@ -74,17 +182,20 @@ export function shouldGenerateFreeImage(text: string, useCanvas: boolean): boole
 
 /**
  * Decides whether to attach Google Search grounding.
- * Keeps casual chat / greetings / jokes / essays / coding / image gen clean and fast.
+ * Keeps casual chat / greetings / jokes / essays / coding / quiz / translate / data / image gen clean and fast.
  */
 export function shouldEnableWebSearch(text: string, mode: ResearchMode): boolean {
   const clean = (text ?? '').trim();
   if (!clean) return false;
   const specialty = classifyTaskSpecialty(clean, false);
   if (
-    specialty === 'canvas' ||
+    specialty === 'security' ||
     specialty === 'image_gen' ||
     specialty === 'essay' ||
     specialty === 'coding' ||
+    specialty === 'quiz' ||
+    specialty === 'translate' ||
+    specialty === 'data' ||
     specialty === 'casual'
   ) {
     return false;
@@ -94,38 +205,62 @@ export function shouldEnableWebSearch(text: string, mode: ResearchMode): boolean
 }
 
 /**
- * Routes the unified mode selector ('auto' | 'fast' | 'deep' | 'canvas') into the
- * effective execution mode ('fast' | 'deep') and whether live Canvas website mode runs.
+ * Routes the unified mode selector ('auto' | 'fast' | 'deep' | 'security' | 'code' | 'writing' | 'quiz' | 'translate' | 'data')
+ * into the effective execution mode ('fast' | 'deep') and resolved specialty.
  */
 export function resolveEffectiveRequestMode(
   selectedMode: AssistantMode,
   text: string
-): { mode: ResearchMode; useCanvas: boolean } {
+): { mode: ResearchMode; useCanvas: boolean; specialty: TaskSpecialty } {
   const clean = (text ?? '').trim();
-  if (selectedMode === 'canvas') {
-    return { mode: 'deep', useCanvas: true };
+  if (selectedMode === 'security') {
+    return { mode: 'deep', useCanvas: false, specialty: 'security' };
+  }
+  if (selectedMode === 'code') {
+    return { mode: 'deep', useCanvas: false, specialty: 'coding' };
+  }
+  if (selectedMode === 'writing') {
+    return { mode: 'deep', useCanvas: false, specialty: 'essay' };
+  }
+  if (selectedMode === 'quiz') {
+    return { mode: 'deep', useCanvas: false, specialty: 'quiz' };
+  }
+  if (selectedMode === 'translate') {
+    return { mode: 'fast', useCanvas: false, specialty: 'translate' };
+  }
+  if (selectedMode === 'data') {
+    return { mode: 'deep', useCanvas: false, specialty: 'data' };
   }
   if (selectedMode === 'deep') {
-    return { mode: 'deep', useCanvas: false };
+    return { mode: 'deep', useCanvas: false, specialty: classifyTaskSpecialty(clean, false) };
   }
   if (selectedMode === 'fast') {
-    return { mode: 'fast', useCanvas: false };
+    return { mode: 'fast', useCanvas: false, specialty: classifyTaskSpecialty(clean, false) };
   }
-  // 'auto': adapt smartly to the user's request
-  if (CANVAS_INTENT_REGEX.test(clean)) {
-    return { mode: 'deep', useCanvas: true };
+  // 'auto': adapt smartly to the user's request while keeping greetings & simple prompts ultra-fast
+  if (isSimpleGreeting(clean)) {
+    return { mode: 'fast', useCanvas: false, specialty: 'casual' };
   }
-  if (DEEP_INTENT_REGEX.test(clean) || clean.length >= 140) {
-    return { mode: 'deep', useCanvas: false };
+  const detected = classifyTaskSpecialty(clean, false);
+  if (
+    detected === 'security' ||
+    detected === 'coding' ||
+    detected === 'essay' ||
+    detected === 'quiz' ||
+    detected === 'data' ||
+    DEEP_INTENT_REGEX.test(clean) ||
+    clean.length >= LONG_PROMPT_CHAR_THRESHOLD
+  ) {
+    return { mode: 'deep', useCanvas: false, specialty: detected };
   }
-  return { mode: 'fast', useCanvas: false };
+  return { mode: 'fast', useCanvas: false, specialty: detected };
 }
 
 /**
  * Detects when the user asks to explain a factual lesson or topic with real reference photos/diagrams.
  * Skips when the user wants a newly AI-generated image instead.
  */
-export function shouldFetchLessonImages(text: string, useCanvas: boolean): boolean {
+export function shouldFetchLessonImages(text: string, useCanvas: boolean = false): boolean {
   if (useCanvas) return false;
   const clean = (text ?? '').trim();
   if (!clean) return false;
@@ -135,13 +270,12 @@ export function shouldFetchLessonImages(text: string, useCanvas: boolean): boole
 
 /**
  * Detects when live public encyclopedia / factual reference lookup should enrich the reply.
- * Strictly skips casual chat, jokes, stories, essays, coding, and image generation so unrelated
- * Wikipedia sources never stick to answers that do not need them.
+ * Strictly skips casual chat, jokes, stories, essays, coding, quiz, translate, data, and image generation.
  */
 export function shouldFetchPublicResearch(
   text: string,
   _mode: ResearchMode,
-  useCanvas: boolean
+  useCanvas: boolean = false
 ): boolean {
   if (useCanvas) return false;
   const clean = (text ?? '').trim();
@@ -149,7 +283,6 @@ export function shouldFetchPublicResearch(
   const specialty = classifyTaskSpecialty(clean, false);
   if (specialty === 'research') return true;
   if (specialty === 'study') {
-    // Only look up references for explicit factual science/history/geography lessons
     return /(រស្មីសំយោគ|ប្រព័ន្ធព្រះអាទិត្យ|ប្រវត្តិ|វិទ្យាសាស្ត្រ|ភូមិវិទ្យា|អង្គរ|ប្រទេស|photosynthesis|solar system|angkor|planet|cell|dna|history|geography)/i.test(
       clean
     );

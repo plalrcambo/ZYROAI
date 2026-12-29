@@ -270,8 +270,13 @@
   font-family: var(--font-sans);
 }
 
-.study-prose h1 { font-size: 1.26rem; }
-.study-prose h2 { font-size: 1.13rem; }
+.study-prose h1 { font-size: 1.26rem; color: #0F172A; }
+.study-prose h2 {
+  font-size: 1.13rem;
+  color: #0F172A;
+  padding-left: 0.65rem;
+  border-left: 3.5px solid #0EA5E9;
+}
 .study-prose h3 { font-size: 1.03rem; color: #2D6F00; }
 
 .study-prose p {
@@ -303,8 +308,69 @@
 }
 
 .study-prose strong {
-  color: #111827;
+  color: #0F172A;
   font-weight: 700;
+}
+
+.zyro-highlight {
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.28) 0%, rgba(254, 240, 138, 0.88) 100%);
+  color: #422006;
+  font-weight: 600;
+  padding: 0.08rem 0.34rem;
+  border-radius: 0.38rem;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.zyro-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.06rem 0.48rem;
+  margin: 0 0.16rem;
+  border-radius: 9999px;
+  font-size: 0.72em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+  vertical-align: baseline;
+  border: 1.5px solid transparent;
+  white-space: nowrap;
+}
+
+.zyro-badge-critical {
+  background-color: #FEE2E2;
+  color: #B91C1C;
+  border-color: #FCA5A5;
+}
+
+.zyro-badge-high {
+  background-color: #FFEDD5;
+  color: #C2410C;
+  border-color: #FDBA74;
+}
+
+.zyro-badge-medium {
+  background-color: #FEF3C7;
+  color: #B45309;
+  border-color: #FCD34D;
+}
+
+.zyro-badge-low {
+  background-color: #E0F2FE;
+  color: #0369A1;
+  border-color: #7DD3FC;
+}
+
+.zyro-badge-safe {
+  background-color: #D1FAE5;
+  color: #047857;
+  border-color: #6EE7B7;
+}
+
+.zyro-badge-key {
+  background-color: #EDE9FE;
+  color: #6D28D9;
+  border-color: #C4B5FD;
 }
 
 .study-prose code {
@@ -321,13 +387,20 @@
   font-family: var(--font-mono);
   font-size: 0.84rem;
   line-height: 1.65;
-  background-color: #1F2937;
-  color: #F9FAFB;
+  background-color: #0F172A;
+  color: #F8FAFC;
   padding: 0.9rem 1rem;
   border-radius: 1rem;
   max-width: 100%;
   overflow-x: auto;
   margin: 0.95rem 0;
+}
+
+.study-prose pre.zyro-code-pre {
+  margin: 0;
+  border-radius: 0;
+  background-color: #0F172A;
+  padding: 0.9rem 1.05rem;
 }
 
 .study-prose pre code {
@@ -420,6 +493,14 @@
   padding: 0.15rem 0;
   white-space: nowrap;
   text-align: left !important;
+}
+
+.katex-error {
+  color: #374151 !important;
+  white-space: normal !important;
+  font-family: "Kantumruy Pro", var(--font-sans) !important;
+  font-size: 0.96em;
+  line-height: 1.75;
 }
 
 /* Tactile HD summary card inside chat replies */

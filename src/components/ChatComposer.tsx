@@ -11,15 +11,20 @@ import {
 import {
   AlertCircle,
   ArrowUp,
+  BookOpenCheck,
   Check,
   ChevronDown,
+  Code2,
   FileText,
-  LayoutTemplate,
+  Languages,
   Loader2,
   Mic,
   Paperclip,
+  PenLine,
+  ShieldCheck,
   Sparkles,
   Square,
+  TableProperties,
   WandSparkles,
   X,
   Zap,
@@ -59,6 +64,7 @@ interface ModeOption {
   icon: typeof Sparkles;
   iconBg: string;
   iconText: string;
+  group: 'core' | 'skill';
 }
 
 const MODE_OPTIONS: ModeOption[] = [
@@ -69,6 +75,7 @@ const MODE_OPTIONS: ModeOption[] = [
     icon: WandSparkles,
     iconBg: 'bg-[#EEFBE3]',
     iconText: 'text-[#3B8700]',
+    group: 'core',
   },
   {
     id: 'fast',
@@ -77,6 +84,7 @@ const MODE_OPTIONS: ModeOption[] = [
     icon: Zap,
     iconBg: 'bg-[#E9F6FF]',
     iconText: 'text-[#0284C7]',
+    group: 'core',
   },
   {
     id: 'deep',
@@ -85,27 +93,125 @@ const MODE_OPTIONS: ModeOption[] = [
     icon: Sparkles,
     iconBg: 'bg-[#FFF3E6]',
     iconText: 'text-[#D97706]',
+    group: 'core',
   },
   {
-    id: 'canvas',
-    label: 'Canvas',
-    subtitle: 'Build live interactive websites',
-    icon: LayoutTemplate,
+    id: 'code',
+    label: 'Code',
+    subtitle: 'Write, debug, explain & test code',
+    icon: Code2,
+    iconBg: 'bg-[#EEFBE3]',
+    iconText: 'text-[#2D6F00]',
+    group: 'skill',
+  },
+  {
+    id: 'writing',
+    label: 'Writing',
+    subtitle: 'Polish emails, essays & grammar',
+    icon: PenLine,
     iconBg: 'bg-[#F3EEFF]',
     iconText: 'text-[#7C3AED]',
+    group: 'skill',
+  },
+  {
+    id: 'quiz',
+    label: 'Quiz',
+    subtitle: 'Interactive quizzes & flashcards',
+    icon: BookOpenCheck,
+    iconBg: 'bg-[#FFF3E6]',
+    iconText: 'text-[#D97706]',
+    group: 'skill',
+  },
+  {
+    id: 'translate',
+    label: 'Translate',
+    subtitle: 'Multilingual & IPA / Khmer phonetics',
+    icon: Languages,
+    iconBg: 'bg-[#E9F6FF]',
+    iconText: 'text-[#0284C7]',
+    group: 'skill',
+  },
+  {
+    id: 'data',
+    label: 'Data',
+    subtitle: 'Analyze CSV tables & Excel formulas',
+    icon: TableProperties,
+    iconBg: 'bg-[#ECFDF5]',
+    iconText: 'text-[#059669]',
+    group: 'skill',
+  },
+  {
+    id: 'security',
+    label: 'Security',
+    subtitle: 'Audit code, PDFs & harden websites',
+    icon: ShieldCheck,
+    iconBg: 'bg-[#FEE2E2]',
+    iconText: 'text-[#DC2626]',
+    group: 'skill',
   },
 ];
 
 const ACCEPTED_FILE_TYPES = [
   ...ALLOWED_ATTACHMENT_MIME_TYPES,
+  'text/*',
   '.txt',
   '.md',
+  '.log',
   '.html',
   '.htm',
   '.css',
+  '.scss',
+  '.less',
   '.js',
+  '.jsx',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.tsx',
+  '.vue',
+  '.svelte',
+  '.py',
+  '.rb',
+  '.go',
+  '.rs',
+  '.sql',
+  '.java',
+  '.kt',
+  '.swift',
+  '.cs',
+  '.c',
+  '.h',
+  '.hpp',
+  '.cc',
+  '.cpp',
+  '.php',
+  '.prisma',
+  '.graphql',
+  '.gql',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.ps1',
+  '.bat',
   '.json',
+  '.jsonc',
+  '.xml',
+  '.svg',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.ini',
+  '.conf',
+  '.cfg',
+  '.nginx',
+  '.htaccess',
+  '.rules',
   '.csv',
+  '.tsv',
+  '.env.example',
+  '.env.sample',
+  '.gitignore',
+  '.dockerignore',
 ].join(',');
 
 function pickSupportedAudioMime(): string {
@@ -414,7 +520,7 @@ export function ChatComposer({
     async (file: File) => {
       if (isTextReferenceFile(file.name, file.type)) {
         if (file.size > MAX_TEXT_ATTACHMENT_BYTES) {
-          onErrorChange('Text/HTML file is too large. Maximum size is 100 KB.');
+          onErrorChange('File is too large. Maximum size is 250 KB.');
           return;
         }
         const reader = new FileReader();
@@ -647,7 +753,7 @@ export function ChatComposer({
               <p className="text-[0.84rem] font-bold text-[#1F2937] truncate">
                 {textRef.name}
               </p>
-              <p className="text-[0.74rem] text-[#6B7280]">Reference file</p>
+              <p className="text-[0.74rem] text-[#6B7280]">Code / config / text file</p>
             </div>
           </div>
           <button
@@ -711,17 +817,27 @@ export function ChatComposer({
           }
         }}
         placeholder={
-          assistantMode === 'canvas'
-            ? 'Describe the website to build, or paste an image (Ctrl+V)…'
-            : assistantMode === 'deep'
-              ? 'Ask a deep Pro question, or paste an image (Ctrl+V)…'
-              : 'Ask anything in any language… (Ctrl+V image)'
+          assistantMode === 'code'
+            ? 'Describe the code to write, debug, or explain…'
+            : assistantMode === 'writing'
+              ? 'Paste text to polish, or describe an essay / email…'
+              : assistantMode === 'quiz'
+                ? 'Topic or lesson to turn into quizzes & flashcards…'
+                : assistantMode === 'translate'
+                  ? 'Text or phrase to translate with pronunciation…'
+                  : assistantMode === 'data'
+                    ? 'Paste CSV data, attach a file, or ask for Excel formulas…'
+                    : assistantMode === 'security'
+                      ? 'Paste code, upload a PDF/file, or ask how to protect your website…'
+                      : assistantMode === 'deep'
+                        ? 'Ask a deep Pro question, or paste an image (Ctrl+V)…'
+                        : 'Ask anything in any language… (Ctrl+V image)'
         }
         className="w-full max-h-[128px] bg-transparent px-1.5 sm:px-2 pt-0.5 pb-1 text-[0.9rem] sm:text-[0.94rem] leading-[1.5] text-[#111827] placeholder:text-[#9CA3AF] focus:outline-none resize-none"
       />
 
       {/* Compact controls row with Liquid Glass secondary controls */}
-      <div className="flex items-center justify-between gap-1.5 pt-1">
+      <div className="relative flex items-center justify-between gap-1.5 pt-1">
         <div className="flex items-center gap-1.5 min-w-0">
           <input
             ref={fileInputRef}
@@ -729,7 +845,7 @@ export function ChatComposer({
             accept={ACCEPTED_FILE_TYPES}
             onChange={handleFileChange}
             className="hidden"
-            aria-label="Attach image, PDF, or text file"
+            aria-label="Attach PDF, image, code, or config file"
           />
           <button
             type="button"
@@ -742,8 +858,8 @@ export function ChatComposer({
             <span className="hidden sm:inline">Attach</span>
           </button>
 
-          {/* Unified Mode Dropdown (Auto / Daily / Pro / Canvas) */}
-          <div ref={modeMenuRef} className="relative">
+          {/* Unified Mode & Specialist Skills Dropdown */}
+          <div ref={modeMenuRef}>
             <button
               type="button"
               onClick={() => setModeMenuOpen((prev) => !prev)}
@@ -768,55 +884,94 @@ export function ChatComposer({
             {modeMenuOpen && (
               <div
                 role="menu"
-                aria-label="ZYROAI modes"
-                className={`absolute left-0 z-40 w-[264px] sm:w-[288px] rounded-[22px] bg-white/95 backdrop-blur-xl border-2 border-[#E5E7EB] p-2 shadow-[0_14px_34px_rgba(15,23,42,0.14),0_4px_0_#E5E7EB] space-y-1 ${
-                  menuPlacement === 'down' ? 'top-full mt-2.5' : 'bottom-full mb-2.5'
+                aria-label="ZYROAI modes and skills"
+                className={`absolute left-0 z-40 w-[min(100%,336px)] sm:w-[348px] max-h-[min(78vh,430px)] overflow-y-auto chat-scroll rounded-[20px] bg-white/95 backdrop-blur-xl border-2 border-[#E5E7EB] p-1.5 shadow-[0_14px_34px_rgba(15,23,42,0.14),0_4px_0_#E5E7EB] space-y-1 ${
+                  menuPlacement === 'down' ? 'top-full mt-1.5' : 'bottom-full mb-2'
                 }`}
               >
-                {MODE_OPTIONS.map((option) => {
-                  const Icon = option.icon;
-                  const selected = option.id === assistantMode;
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={selected}
-                      onClick={() => {
-                        onAssistantModeChange(option.id);
-                        setModeMenuOpen(false);
-                      }}
-                      className={`w-full text-left px-3 py-2.5 rounded-2xl flex items-center gap-3 transition-colors cursor-pointer ${
-                        selected
-                          ? 'bg-[#EEFBE3] border-2 border-[#8ED94A]'
-                          : 'border-2 border-transparent hover:bg-[#F6FCEF]'
-                      }`}
-                    >
-                      <span
-                        className={`w-5 h-5 flex items-center justify-center shrink-0 ${
-                          selected ? 'text-[#3B8700]' : 'text-transparent'
+                <div className="grid grid-cols-3 gap-1">
+                  {MODE_OPTIONS.filter((o) => o.group === 'core').map((option) => {
+                    const Icon = option.icon;
+                    const selected = option.id === assistantMode;
+                    const shortHint =
+                      option.id === 'auto' ? 'Smart' : option.id === 'fast' ? 'Fast' : 'Deep';
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          onAssistantModeChange(option.id);
+                          setModeMenuOpen(false);
+                        }}
+                        className={`rounded-xl px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-colors cursor-pointer border ${
+                          selected
+                            ? 'bg-[#EEFBE3] border-[#8ED94A] text-[#1F2937]'
+                            : 'bg-[#F9FAFB]/70 border-transparent hover:bg-[#F3F4F6] text-[#1F2937]'
                         }`}
-                        aria-hidden="true"
                       >
-                        <Check className="w-4 h-4 stroke-[2.8]" />
-                      </span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-[0.87rem] font-bold text-[#0F172A] leading-[1.3]">
+                        <span
+                          className={`w-6.5 h-6.5 rounded-lg ${option.iconBg} ${option.iconText} flex items-center justify-center shrink-0`}
+                        >
+                          <Icon className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
+                        </span>
+                        <span className="block text-[0.76rem] font-extrabold leading-tight">
                           {option.label}
                         </span>
-                        <span className="block text-[0.74rem] text-[#4B5563] leading-[1.4] truncate">
-                          {option.subtitle}
+                        <span className="block text-[0.64rem] text-[#6B7280] leading-none">
+                          {shortHint}
                         </span>
-                      </span>
-                      <span
-                        className={`w-8 h-8 rounded-xl ${option.iconBg} ${option.iconText} flex items-center justify-center shrink-0`}
-                        aria-hidden="true"
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-0.5 px-1.5 flex items-center gap-2">
+                  <span className="text-[0.64rem] font-extrabold uppercase tracking-wider text-[#6B7280]">
+                    Specialist Skills
+                  </span>
+                  <span className="flex-1 h-px bg-[#E5E7EB]" aria-hidden="true" />
+                </div>
+
+                <div className="space-y-0.5">
+                  {MODE_OPTIONS.filter((o) => o.group === 'skill').map((option) => {
+                    const Icon = option.icon;
+                    const selected = option.id === assistantMode;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={selected}
+                        onClick={() => {
+                          onAssistantModeChange(option.id);
+                          setModeMenuOpen(false);
+                        }}
+                        className={`w-full rounded-xl px-2 py-1 flex items-center gap-2 text-left transition-colors cursor-pointer ${
+                          selected ? 'bg-[#EEFBE3] text-[#1F2937]' : 'hover:bg-[#F3F4F6] text-[#1F2937]'
+                        }`}
                       >
-                        <Icon className="w-4 h-4 stroke-[2.3]" />
-                      </span>
-                    </button>
-                  );
-                })}
+                        <span
+                          className={`w-6.5 h-6.5 rounded-lg ${option.iconBg} ${option.iconText} flex items-center justify-center shrink-0`}
+                        >
+                          <Icon className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
+                        </span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[0.8rem] font-extrabold leading-tight">
+                            {option.label}
+                          </span>
+                          <span className="block text-[0.68rem] text-[#6B7280] leading-tight truncate">
+                            {option.subtitle}
+                          </span>
+                        </span>
+                        {selected && (
+                          <Check className="w-4 h-4 text-[#46A302] shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>

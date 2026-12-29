@@ -14,9 +14,10 @@ import {
 } from './src/utils/solutionParser.ts';
 import {
   buildMemoryPromptContext,
-  classifyTaskSpecialty,
   filterSafeImageResults,
+  isSimpleGreeting,
   resolveEffectiveRequestMode,
+  resolveThinkingLevel,
   shouldEnableWebSearch,
   shouldFetchLessonImages,
   shouldFetchPublicResearch,
@@ -35,6 +36,14 @@ import {
 import type { AssistantMode, LessonImage } from './src/types.ts';
 import { stripThaiCharacters } from './src/utils/canvasHelper.ts';
 import {
+  formatSecurityApisContext,
+  parsePublicApisSecurityMarkdown,
+  PUBLIC_APIS_RAW_README_URL,
+  PUBLIC_APIS_REPO_URL,
+  selectRelevantSecurityApis,
+  type PublicApiSecurityEntry,
+} from './src/utils/securityKnowledge.ts';
+import {
   isAllowedAudioMimeType,
   MAX_AUDIO_BYTES,
   normalizeAudioMimeType,
@@ -42,6 +51,38 @@ import {
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
+
+// Cached live defensive API entries from github.com/public-apis/public-apis (6h TTL)
+const PUBLIC_APIS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+let cachedPublicApiEntries: PublicApiSecurityEntry[] = [];
+let cachedPublicApiFetchedAt = 0;
+
+async function fetchPublicApisSecurityEntries(): Promise<PublicApiSecurityEntry[]> {
+  const now = Date.now();
+  if (cachedPublicApiEntries.length > 0 && now - cachedPublicApiFetchedAt < PUBLIC_APIS_CACHE_TTL_MS) {
+    return cachedPublicApiEntries;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2400);
+  try {
+    const res = await fetch(PUBLIC_APIS_RAW_README_URL, {
+      headers: { 'User-Agent': WIKI_USER_AGENT },
+      signal: controller.signal,
+    });
+    if (!res.ok) return cachedPublicApiEntries;
+    const text = await res.text();
+    const parsed = parsePublicApisSecurityMarkdown(text);
+    if (parsed.length > 0) {
+      cachedPublicApiEntries = parsed;
+      cachedPublicApiFetchedAt = now;
+    }
+    return cachedPublicApiEntries;
+  } catch {
+    return cachedPublicApiEntries;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -229,22 +270,51 @@ function cleanJsonBlock(rawText: string): string {
   return fenced ? fenced[1].trim() : trimmed;
 }
 
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        resolve(fallback);
+      }
+    }, ms);
+    promise
+      .then((value) => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        }
+      })
+      .catch(() => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          resolve(fallback);
+        }
+      });
+  });
+}
+
 async function extractVisualSearchQuery(userText: string): Promise<string> {
   const clean = (userText ?? '').trim();
   if (!clean) return '';
   try {
-    const res = await ai.interactions.create({
+    const req = ai.interactions.create({
       model: CHAT_MODEL_FAST,
-      input: `Convert this multilingual user request into ONE short, precise English encyclopedia/photo search query (2 to 5 words max, nouns only, no filler words like "explain", "lesson", "show image", "diagram of"). Return ONLY the plain English query string.\n\nRequest: ${clean.slice(0, 320)}`,
+      input: `Convert this multilingual user request into ONE short, precise English encyclopedia/photo search query (2 to 5 words max, nouns only, no filler words). Return ONLY the plain English query string.\n\nRequest: ${clean.slice(0, 260)}`,
       generation_config: { thinking_level: 'minimal' },
       store: false,
     });
+    const res = await withTimeout(req, 1500, null);
+    if (!res) return clean.slice(0, 60);
     const out = (res.output_text ?? '')
       .replace(/["'`\n\r]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 64);
-    return out;
+    return out || clean.slice(0, 60);
   } catch {
     return clean.slice(0, 60);
   }
@@ -257,7 +327,7 @@ async function fetchWikipediaResearch(
   if (!q) return [];
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 2200);
   try {
     const params = new URLSearchParams({
       action: 'query',
@@ -313,7 +383,7 @@ async function fetchWikimediaImages(query: string, limit: number = 3): Promise<L
 
   const runLookup = async (searchStr: string): Promise<LessonImage[]> => {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 7000);
+    const timeout = setTimeout(() => controller.abort(), 2400);
     try {
       const params = new URLSearchParams({
         action: 'query',
@@ -430,26 +500,6 @@ async function fetchWikimediaImages(query: string, limit: number = 3): Promise<L
     return runLookup(shorter);
   }
   return [];
-}
-
-function buildCanvasSystemDirective(): string {
-  return `\n\nCanvas Studio Mode (Build a polished, production-quality interactive website):
-You are a Principal Creative Director & Frontend Architect.
-Goal: Understand the user's request and elevate it into a clean, distinctive, interactive web page.
-
-Strict Design & Technical Rules:
-1. Write a short 1-2 sentence intro in the SAME language as the user's request explaining your design concept, then output the entire single-file website inside ONE \`\`\`html ... \`\`\` fenced block. Do NOT scatter code fragments outside that block.
-2. Include Tailwind CSS CDN (\`<script src="https://cdn.tailwindcss.com"></script>\`) and Google Fonts (\`Plus Jakarta Sans\` + \`Inter\`, plus \`Kantumruy Pro\` when Khmer text is included) inside \`<head>\`.
-3. Choose a refined color palette tailored to the website topic with crisp contrast, generous whitespace, subtle shadows, and balanced hierarchy.
-4. Premium structure:
-   - Clean Navbar (custom inline SVG logo + 1 clear primary CTA)
-   - High-impact Hero section (strong headline, concise value proposition, CTAs, and bespoke visual preview card)
-   - Core sections using Bento Grid / Asymmetric cards, stats or timeline, features/pricing or gallery matching the topic
-   - Smooth micro-interactions and real working JavaScript (tabs, filters, search, calculator, booking form validation, modal, dark/light toggle, or interactive quiz)
-   - 100% responsive on Desktop (1440px) and Mobile (390px) with zero horizontal overflow
-5. Use crisp inline SVG icons (Lucide style, \`stroke-width="2"\`). Never invent fake external image URLs — use refined CSS layered gradients, editorial art, or glass cards.
-6. Write ALL visible website copy in the exact same language as the user's request (English -> English, Khmer -> Khmer, Japanese -> Japanese, French -> French, etc.). Do not accidentally mix unrelated scripts.
-7. Safety: Refuse illegal activities, cyberattacks, Telegram scraping, or unauthorized private location tracking politely in the user's language and output no code.`;
 }
 
 interface VerifiedWebsite {
@@ -698,7 +748,6 @@ async function generateFreeImage(userPrompt: string): Promise<{
 function buildUniversalChatInstruction(
   mode: string,
   memoryContext: string,
-  canvasMode: boolean = false,
   researchContext: string = '',
   allowPraiseEmoji: boolean = false,
   needsPhoneticPrecision: boolean = false,
@@ -721,14 +770,15 @@ Deliver thorough, high-rigor help beyond a surface reply:
     : '**Do NOT use emojis.** Use authentic punctuation (\`!\`, \`?\`, \`:\`, quotes) and Markdown callouts in the user\'s language (e.g., \`> **Important!** ...\`, \`> **Warning!** ...\`, \`> **Note:** ...\`, \`> **Tip:** ...\`).';
 
   const phoneticRule = needsPhoneticPrecision
-    ? `\n\nEnglish -> Khmer Pronunciation & Phonetics Rules (100% accuracy required when giving Khmer phonetics):
-- Determine the real IPA pronunciation FIRST before writing Khmer phonetics. Never invent broken spellings!
-- Format as a clean table: \`| English Word | IPA | Khmer Reading | Meaning |\`
-- Reference examples:
+    ? `\n\nPronunciation & Phonetics Rules (100% accuracy required when teaching pronunciation or Khmer reading):
+- Determine the real IPA pronunciation FIRST before writing phonetics. Never invent broken spellings!
+- Format as a clean Markdown table: \`| Phrase | IPA | Pronunciation Guide | Meaning |\` (when Khmer is involved, label the guide column **Khmer Reading**).
+- Verified English -> Khmer examples:
   - \`Goodbye\` — \`/ɡʊdˈbaɪ/\` — **ហ្គូដបាយ** (លាហើយ) — NEVER write wrong approximations like "good you roy"!
   - \`Hello\` — \`/həˈloʊ/\` — **ហេឡូ** (សួស្តី)
   - \`Thank you\` — \`/ˈθæŋk juː/\` — **ថែងយូ** (អរគុណ)
   - \`Good morning\` — \`/ɡʊd ˈmɔːrnɪŋ/\` — **ហ្គូដ ម័រនីង** (អរុណសួស្តី)
+  - \`Nice to meet you\` — \`/naɪs tə ˈmiːt juː/\` — **ណាយស៍ ធឹ មីត យូ** (រីករាយដែលបានស្គាល់អ្នក)
   - \`How are you?\` — \`/haʊ ɑːr juː/\` — **ហោ អា យូ?** (តើអ្នកសុខសប្បាយជាទេ?)
   - \`Please\` — \`/pliːz/\` — **ភ្លីស** (សូម)
   - \`Sorry\` — \`/ˈsɒri/\` — **សរី** (សុំទោស)
@@ -737,31 +787,84 @@ Deliver thorough, high-rigor help beyond a surface reply:
   - \`See you later\` — \`/siː juː ˈleɪtər/\` — **ស៊ី យូ ឡេធើ** (ជួបគ្នាពេលក្រោយ)`
     : '';
 
-  const canvasPart = canvasMode ? buildCanvasSystemDirective() : '';
-
-  const imageNote = canvasMode
-    ? ''
-    : `\n- **Lesson Images**: Do NOT draw ASCII art or fake SVGs in place of real photos. When Wikimedia Commons reference images are attached below the reply, keep your explanation aligned with them.`;
+  const imageNote = `\n- **Lesson Images**: Do NOT draw ASCII art or fake SVGs in place of real photos. When Wikimedia Commons reference images are attached below the reply, keep your explanation aligned with them.`;
 
   const specialtyDirective =
-    specialty === 'essay'
-      ? `\n\nSpecialty: Essay & Literature:
-- Structure clearly with Introduction (hook + thesis), Body (organized arguments with real examples), and Conclusion (summary + takeaway).
-- Match the exact language of the prompt with natural, elevated prose and accurate spelling. Do NOT cite unrelated web sources.`
+    specialty === 'security'
+      ? `\n\nSpecialty: **Security Shield** (Defensive Website & App Protection Architect):
+- **STRICT ETHICAL & SAFETY BOUNDARY**: You ONLY protect, audit, harden, and fix the user's OWN code, PDFs, configs, and web systems. **NEVER** provide exploit payloads, attack instructions, hacking steps, scanning commands against third-party sites, or guidance to touch anyone else's website or data. If asked to attack someone else's site, politely refuse and offer defensive protection alternatives instead.
+- **FILE & PDF INSPECTION**: Thoroughly inspect ANY attached PDF, source code, config, Nginx/Apache rules, SQL, API route, or log file. If you spot anything resembling a real secret/API key/password, **mask it immediately** in your reply and urge the user to rotate it into server-side environment variables.
+- **REAL DEFENSIVE HARDENING OUTPUT** (in the exact language the user wrote):
+  1. Start with a short color-coded summary banner blockquote (e.g., \`> [!CRITICAL] ...\` if severe risks exist, or \`> [!SAFE] ...\` if well protected).
+  2. List findings prioritized by severity using inline color badges: \`[CRITICAL]\`, \`[HIGH]\`, \`[MEDIUM]\`, \`[LOW]\`, \`[FIXED]\`, \`[SAFE]\`, and highlight key terms with \`==important text==\`.
+  3. Provide **complete, hardened drop-in replacement code** in labeled fenced blocks (covering parameterized SQL, input validation, output escaping, CSP/HSTS/CORS headers, rate limiting, strong password hashing, auth & ownership checks, safe file upload checks, and SSRF protection).
+  4. When live references from \`github.com/public-apis/public-apis\` are attached below, recommend the most relevant free/HTTPS defensive APIs (e.g. breach checks, malware URL scanning, MFA/auth, input/email validation, HTTP header grading) and cite them accurately.`
+      : specialty === 'essay'
+      ? `\n\nSpecialty: **Writing Studio** (Essays, Emails, Reports, Proofreading & Rewrites):
+- If the user asks to write something new (essay, email, report, speech, story): deliver polished, natural, well-structured writing (clear opening, strong body with examples, memorable close).
+- If the user pastes draft text to edit/polish: fix grammar, clarity, flow, and tone; present the **Polished Version** first, then briefly list key improvements made.
+- Match the exact language of the prompt. Do NOT cite unrelated web sources.`
       : specialty === 'coding'
-        ? `\n\nSpecialty: Software Engineering:
-- Provide clean, runnable, complete code with brief clarifying comments and edge-case handling.
-- Follow the code block with a concise usage explanation in the user's language.`
-        : specialty === 'study'
-          ? `\n\nSpecialty: Study & Problem Solving:
+        ? `\n\nSpecialty: **Code Mode** (Senior Software Engineer):
+- Deliver clean, complete, runnable code in properly labeled fenced blocks (e.g., \`\`\`python, \`\`\`typescript, \`\`\`sql) — no vague pseudocode unless asked.
+- Handle edge cases cleanly, avoid insecure patterns, and include helpful concise comments.
+- Follow the code with:
+  1. Brief explanation of how it works (in the user's language)
+  2. Time/space complexity when relevant
+  3. Sample test cases or usage example
+- If debugging user code, clearly identify the root cause first, then show the fixed code.`
+        : specialty === 'quiz'
+          ? `\n\nSpecialty: **Quiz & Flashcards Generator**:
+- Write a brief 1-2 sentence encouraging intro in the user's language.
+- Then emit interactive study blocks directly inside your reply using **valid JSON arrays** (NO markdown code fences \`\`\` inside \`:::quiz\` or \`:::flashcards\`, NO trailing commas, NO unescaped quotes):
+  - Include a \`:::quiz\` block with 3 to 5 multiple-choice questions whenever a quiz, practice test, or review is appropriate.
+  - Include a \`:::flashcards\` block with 4 to 6 key concept cards whenever flashcards or memorization help are appropriate (or include BOTH when the user asks for quiz + flashcards or just names a topic!).
+- Exact required format:
+:::quiz
+[
+  {
+    "question": "Clear question text in the user's language",
+    "options": ["Option A", "Option B", "Option C", "Option D"],
+    "correctIndex": 0,
+    "explanation": "Short clear explanation of why this option is correct"
+  }
+]
+:::
+
+:::flashcards
+[
+  {
+    "front": "Term or question",
+    "back": "Concise clear answer or definition",
+    "hint": "Optional short memory hint"
+  }
+]
+:::
+- For ANY math or LaTeX formula inside \`question\`, \`options\`, \`explanation\`, \`front\`, \`back\`, or \`hint\`, **ALWAYS wrap it in \`$...$\` and double-escape backslashes for valid JSON** (e.g., \`"$\\\\int \\\\frac{1}{1+u^2} du$"\`, \`"$u = \\\\cos x$"\`, \`"$-\\\\sin x \\\\, dx$"\`). Never output raw bare backslashes without \`$...$\`.
+- Double-check every \`correctIndex\` (0 to 3) so the answer key is 100% accurate!`
+          : specialty === 'translate'
+            ? `\n\nSpecialty: **Translator & Pronunciation Studio**:
+- Translate accurately, naturally, and idiomatically between ANY language pair requested (preserving tone: formal vs casual).
+- Structure cleanly in the user's language:
+  1. **Translation** (clear primary translation + natural alternative if tone varies)
+  2. **Pronunciation & Phonetics** (clean table with real IPA, phonetic reading guide, and meaning — accurate Khmer reading when Khmer is involved!)
+  3. **Usage Examples** (2 short real-life example sentences with translations)
+  4. Quick cultural/grammar note if useful.`
+            : specialty === 'data'
+              ? `\n\nSpecialty: **Data & Spreadsheet Analyst**:
+- Analyze pasted CSV/TSV/table data carefully: compute accurate totals, averages, min/max, percentages, trends, and spot anomalies or missing values. Always double-check arithmetic!
+- Present summarized findings using crisp Markdown tables and concise bullet insights.
+- When writing Excel or Google Sheets formulas, provide copy-ready formulas inside inline code or a fenced block, explain every argument briefly, and note any difference between Excel and Google Sheets (e.g., \`XLOOKUP\`, \`SUMIFS\`, \`QUERY\`).`
+              : specialty === 'study'
+                ? `\n\nSpecialty: Study & Problem Solving:
 - Explain step by step, highlight core formulas/concepts, show concrete examples, verify results, and end with 1 quick practice question in the user's language.`
-          : specialty === 'image_gen'
-            ? `\n\nSpecialty: Free AI Image Generation:
+                : specialty === 'image_gen'
+                  ? `\n\nSpecialty: Free AI Image Generation:
 - The image has already been generated below this message (when successful). Write a short, warm description in the user's language noting they can click to zoom or download it. Never output inline SVG or ASCII art.`
-            : specialty === 'casual'
-              ? `\n\nMode: Casual Conversation:
+                  : specialty === 'casual'
+                    ? `\n\nMode: Casual Conversation:
 - Respond warmly, naturally, and concisely (with light wit when fitting) in the user's language. Do NOT attach unrequested research citations.`
-              : '';
+                    : '';
 
   const mathCoachDirective = mathCoachMode
     ? `\n\nSPECIAL MODE: **Guided Math & Science Coach** — CRITICAL!
@@ -785,10 +888,10 @@ Write a clear, thorough, structured explanation with horizontal dividers (\`---\
       ? `\n\nThe user explicitly asked for the full solution. Show a thorough step-by-step derivation separated with \`---\` dividers and verify the answer with 2 independent methods in the user's language!`
       : '';
 
-  const structuredBlocksRule =
-    canvasMode || specialty === 'casual'
-      ? ''
-      : `\n\nEnd-of-response summary and 3 follow-up branches (always write in the SAME language as the user's latest message, with NO \`\`\` code fences around them):
+  const isShortCasual = specialty === 'casual' && mode !== 'deep';
+  const structuredBlocksRule = isShortCasual
+    ? ''
+    : `\n\nEnd-of-response summary and 3 follow-up branches (always write in the SAME language as the user's latest message, with NO \`\`\` code fences around them):
 :::summary
 Write a crisp 1-2 sentence key takeaway in the user's language (formulas in $...$ without Khmer script inside).
 :::
@@ -808,7 +911,7 @@ ${mathCoachMode ? 'For branch 2, offer to reveal the full step-by-step solution 
     ? 'The user wrote in Thai — reply fluently and accurately in Thai.'
     : 'Never accidentally output Thai script when replying in Khmer or another non-Thai language.';
 
-  return `You are **${BRAND_NAME}**, a brilliant, friendly, deeply multilingual AI assistant. You help with every safe, lawful request: study, essays, math & science coaching, languages & pronunciation, history, coding, live Canvas website building, free AI image generation, web research, and casual chat.
+  return `You are **${BRAND_NAME}**, a brilliant, friendly, deeply multilingual AI assistant. You help with every safe, lawful request: coding & debugging, writing studio (essays, emails, reports, editing), interactive quizzes & flashcards, translation & pronunciation, data & spreadsheet analysis, math & science coaching, free AI image generation, verified web research, and casual chat.
 
 **CRITICAL MULTILINGUAL LANGUAGE RULE**:
 - **ALWAYS detect the language of the user's latest message and reply 100% fluently in that exact same language** (e.g., English -> English, Khmer -> Khmer, French -> French, Japanese -> Japanese, Chinese -> Chinese, Korean -> Korean, Vietnamese -> Vietnamese, Spanish -> Spanish, Thai -> Thai, etc.).
@@ -819,14 +922,29 @@ ${modePart}
 Core Principles:
 1. Language Accuracy: ${thaiRule} Verify spelling, grammar, vowels, and diacritics carefully before answering.
 2. Punctuation & Emoji Rule: ${emojiRule}
-3. Math Formatting: Inside \`$...$\` or \`$$...$$\`, include ONLY math symbols, numbers, and Latin letters. **Never place Khmer text or \`\\text{...}\` with Khmer inside LaTeX delimiters!** Place explanatory words outside formulas.
-4. Context Memory: Remember details shared earlier in the current conversation for coherent follow-ups.
-5. Honesty: Never invent facts or fake URLs.
-6. Safety & Law: Never assist with illegal acts, cyberattacks/hacking, unauthorized Telegram scraping, personal data theft, or private location tracking.${specialtyDirective}${mathCoachDirective}${phoneticRule}${imageNote}${canvasPart}${researchPart}${structuredBlocksRule}${memoryContext}`;
+3. Math Formatting: Inside \`$...$\` or \`$$...$$\`, include ONLY math symbols, numbers, and Latin letters. **Never place Khmer text or \`\\text{...}\` with Khmer inside LaTeX delimiters!** Place explanatory words outside formulas, and ALWAYS put display \`$$...$$\` formulas on their own blank-line-separated lines (never inline with Khmer sentences, \`---\`, or \`###\` headings).
+4. Visual Clarity & Highlighting: Make important points pop cleanly using \`==highlighted key phrase==\`, inline semantic tags like \`[CRITICAL]\`, \`[HIGH]\`, \`[MEDIUM]\`, \`[SAFE]\`, \`[FIXED]\`, \`[KEY]\`, or \`[សំខាន់]\`, and colored callout blockquotes (\`> [!CRITICAL] ...\`, \`> [!WARNING] ...\`, \`> [!SAFE] ...\`, \`> [!INFO] ...\`, \`> [!TIP] ...\`) whenever highlighting risks, fixes, or key takeaways.
+5. Context Memory: Remember details shared earlier in the current conversation for coherent follow-ups.
+6. Honesty: Never invent facts or fake URLs.
+7. Safety & Law: Never assist with illegal acts, cyberattacks/hacking, attacking or touching other people's websites, unauthorized Telegram scraping, personal data theft, or private location tracking.${specialtyDirective}${mathCoachDirective}${phoneticRule}${imageNote}${researchPart}${structuredBlocksRule}${memoryContext}`;
+}
+
+function buildFastCasualInstruction(
+  allowPraiseEmoji: boolean,
+  allowThaiScript: boolean
+): string {
+  const emojiHint = allowPraiseEmoji
+    ? 'At most 1 polite minimal emoji if fitting.'
+    : 'Do NOT use emojis.';
+  const thaiHint = allowThaiScript
+    ? 'Reply fluently in Thai.'
+    : 'Never mix unrelated Thai script into Khmer replies.';
+  return `You are ${BRAND_NAME}, a fast, warm, natural multilingual AI assistant. Always reply concisely and fluently in the exact same language as the user's message (Khmer -> Khmer, English -> English, etc.). ${thaiHint} ${emojiHint} Refuse illegal or harmful requests politely.`;
 }
 
 async function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '16mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -959,17 +1077,24 @@ async function createApp() {
 
   app.post('/api/chat', async (req: Request, res: Response) => {
     const body = req.body ?? {};
-    const requestedAssistantMode: AssistantMode =
-      body.assistantMode === 'auto' ||
-      body.assistantMode === 'fast' ||
-      body.assistantMode === 'deep' ||
-      body.assistantMode === 'canvas'
-        ? body.assistantMode
-        : body.canvasMode === true
-          ? 'canvas'
-          : body.mode === 'deep'
-            ? 'deep'
-            : 'fast';
+    const allowedModes: AssistantMode[] = [
+      'auto',
+      'fast',
+      'deep',
+      'security',
+      'code',
+      'writing',
+      'quiz',
+      'translate',
+      'data',
+    ];
+    const requestedAssistantMode: AssistantMode = allowedModes.includes(
+      body.assistantMode as AssistantMode
+    )
+      ? (body.assistantMode as AssistantMode)
+      : body.mode === 'deep'
+        ? 'deep'
+        : 'fast';
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
     const previousInteractionId =
       typeof body.previousInteractionId === 'string' && body.previousInteractionId.trim()
@@ -1020,6 +1145,8 @@ async function createApp() {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.socket?.setNoDelay?.(true);
     res.flushHeaders?.();
     res.write(': connected\n\n');
 
@@ -1036,25 +1163,74 @@ async function createApp() {
 
     const resolved = resolveEffectiveRequestMode(requestedAssistantMode, lastUserText);
     const mode = resolved.mode;
-    const canvasMode = body.canvasMode === true || resolved.useCanvas;
+    const specialty = resolved.specialty;
 
-    // Emit resolved mode so the client updates Canvas panel & UI automatically in 'auto' mode
-    writeSseEvent(res, 'mode', { mode, useCanvas: canvasMode, assistantMode: requestedAssistantMode });
+    writeSseEvent(res, 'mode', {
+      mode,
+      specialty,
+      useCanvas: false,
+      assistantMode: requestedAssistantMode,
+    });
 
-    const specialty = classifyTaskSpecialty(lastUserText, canvasMode);
-    const wantsGeneratedImage = shouldGenerateFreeImage(lastUserText, canvasMode);
-    const wantsPublicResearch = shouldFetchPublicResearch(lastUserText, mode, canvasMode);
-    const wantsImages = shouldFetchLessonImages(lastUserText, canvasMode);
+    const simpleGreeting = isSimpleGreeting(lastUserText) && !hasValidAttachment;
+    const isFocusedSkill =
+      requestedAssistantMode === 'security' ||
+      requestedAssistantMode === 'code' ||
+      requestedAssistantMode === 'writing' ||
+      requestedAssistantMode === 'quiz' ||
+      requestedAssistantMode === 'translate' ||
+      requestedAssistantMode === 'data';
+
+    const wantsSecurityKnowledge = !simpleGreeting && specialty === 'security';
+    const wantsGeneratedImage =
+      !simpleGreeting && !isFocusedSkill && shouldGenerateFreeImage(lastUserText, false);
+    const wantsPublicResearch =
+      !simpleGreeting && !isFocusedSkill && shouldFetchPublicResearch(lastUserText, mode, false);
+    const wantsImages =
+      !simpleGreeting && !isFocusedSkill && shouldFetchLessonImages(lastUserText, false);
 
     let researchContext = '';
     const collectedPublicSources: Array<{ url: string; title: string }> = [];
     let collectedImages: LessonImage[] = [];
 
     const allowPraiseEmoji = isPraiseMessage(lastUserText);
-    const needsPhoneticPrecision = isPronunciationOrEnglishLesson(lastUserText);
-    const wantsVerifiedWebsites = shouldVerifyWebsites(lastUserText, canvasMode);
+    const needsPhoneticPrecision =
+      !simpleGreeting &&
+      (specialty === 'translate' || isPronunciationOrEnglishLesson(lastUserText));
+    const wantsVerifiedWebsites =
+      !simpleGreeting && !isFocusedSkill && shouldVerifyWebsites(lastUserText, false);
     const allowThaiScript = /[\u0E00-\u0E7F]/.test(lastUserText);
     const sanitizeOutput = (text: string) => (allowThaiScript ? text : stripThaiCharacters(text));
+
+    if (wantsSecurityKnowledge && !closed) {
+      const allSecEntries = await withTimeout(fetchPublicApisSecurityEntries(), 2600, []);
+      if (allSecEntries.length > 0 && !closed) {
+        const pickedSec = selectRelevantSecurityApis(allSecEntries, lastUserText, 8);
+        const secCtx = formatSecurityApisContext(pickedSec);
+        if (secCtx) {
+          researchContext = researchContext ? `${researchContext}\n\n${secCtx}` : secCtx;
+        }
+        collectedPublicSources.push({
+          url: PUBLIC_APIS_REPO_URL,
+          title: 'GitHub: public-apis/public-apis (Security Reference)',
+        });
+        for (const item of pickedSec.slice(0, 4)) {
+          collectedPublicSources.push({
+            url: item.url,
+            title: `${item.name} (${item.category})`,
+          });
+        }
+        writeSseEvent(res, 'trace', {
+          id: `sec-apis-${Date.now()}`,
+          kind: 'search',
+          label: `Loaded ${allSecEntries.length} defensive APIs from GitHub public-apis`,
+          detail: pickedSec.map((s) => s.name).join(' · '),
+        });
+        writeSseEvent(res, 'sources', {
+          sources: deduplicateSources(collectedPublicSources),
+        });
+      }
+    }
 
     if (wantsGeneratedImage && !closed) {
       writeSseEvent(res, 'trace', {
@@ -1077,113 +1253,136 @@ async function createApp() {
     }
 
     if (wantsPublicResearch || wantsImages || wantsVerifiedWebsites) {
-      const [englishQuery, verifiedSites] = await Promise.all([
-        wantsPublicResearch || wantsImages
-          ? extractVisualSearchQuery(lastUserText)
-          : Promise.resolve(''),
-        wantsVerifiedWebsites
-          ? findAndVerifyOfficialWebsites(lastUserText)
-          : Promise.resolve([]),
-      ]);
+      const researchPass = async () => {
+        const isAsciiQuery = !/[^\x00-\x7F]/.test(lastUserText);
+        const [englishQuery, verifiedSites] = await Promise.all([
+          wantsPublicResearch || wantsImages
+            ? isAsciiQuery
+              ? Promise.resolve(lastUserText.slice(0, 80))
+              : withTimeout(extractVisualSearchQuery(lastUserText), 1500, lastUserText.slice(0, 60))
+            : Promise.resolve(''),
+          wantsVerifiedWebsites
+            ? withTimeout(findAndVerifyOfficialWebsites(lastUserText), 2200, [])
+            : Promise.resolve([]),
+        ]);
 
-      const [wikiEn, wikiImages] = await Promise.all([
-        wantsPublicResearch
-          ? fetchWikipediaResearch(englishQuery || lastUserText)
-          : Promise.resolve([]),
-        wantsImages
-          ? fetchWikimediaImages(englishQuery || lastUserText, 3)
-          : Promise.resolve([]),
-      ]);
+        const lookupQuery = englishQuery || lastUserText.slice(0, 80);
+        const [wikiEn, wikiImages] = await Promise.all([
+          wantsPublicResearch
+            ? withTimeout(fetchWikipediaResearch(lookupQuery), 2000, [])
+            : Promise.resolve([]),
+          wantsImages
+            ? withTimeout(fetchWikimediaImages(lookupQuery, 3), 2200, [])
+            : Promise.resolve([]),
+        ]);
 
-      const researchParts: string[] = [];
+        const researchParts: string[] = [];
 
-      if (verifiedSites.length > 0 && !closed) {
-        researchParts.push(
-          verifiedSites
-            .map((site, idx) => `[Verified Website ${idx + 1}] ${site.title} — ${site.url}`)
-            .join('\n')
-        );
-        for (const site of verifiedSites) {
-          collectedPublicSources.push({ url: site.url, title: site.title });
+        if (verifiedSites.length > 0 && !closed) {
+          researchParts.push(
+            verifiedSites
+              .map((site, idx) => `[Verified Website ${idx + 1}] ${site.title} — ${site.url}`)
+              .join('\n')
+          );
+          for (const site of verifiedSites) {
+            collectedPublicSources.push({ url: site.url, title: site.title });
+          }
+          writeSseEvent(res, 'trace', {
+            id: `sites-${Date.now()}`,
+            kind: 'url',
+            label: 'Verified live official websites',
+            detail: verifiedSites.map((s) => `${s.title} (${s.domain})`).join(' · '),
+          });
         }
-        writeSseEvent(res, 'trace', {
-          id: `sites-${Date.now()}`,
-          kind: 'url',
-          label: 'Verified live official websites',
-          detail: verifiedSites.map((s) => `${s.title} (${s.domain})`).join(' · '),
-        });
-      }
 
-      const skipNoisyWiki = wantsVerifiedWebsites && verifiedSites.length > 0;
-      const verifiedWiki =
-        skipNoisyWiki || wikiEn.length === 0
-          ? []
-          : await filterRelevantWikipediaSources(lastUserText, wikiEn.slice(0, 4));
-      if (verifiedWiki.length > 0 && !closed) {
-        researchParts.push(
-          verifiedWiki
-            .map((item, idx) => `[Wikipedia ${idx + 1}] ${item.title} (${item.url}):\n${item.extract}`)
-            .join('\n\n')
-        );
-        for (const item of verifiedWiki) {
-          collectedPublicSources.push({ url: item.url, title: item.title });
+        const skipNoisyWiki = wantsVerifiedWebsites && verifiedSites.length > 0;
+        const verifiedWiki =
+          skipNoisyWiki || wikiEn.length === 0
+            ? []
+            : await withTimeout(
+                filterRelevantWikipediaSources(lastUserText, wikiEn.slice(0, 4)),
+                1400,
+                wikiEn.slice(0, 2)
+              );
+        if (verifiedWiki.length > 0 && !closed) {
+          researchParts.push(
+            verifiedWiki
+              .map((item, idx) => `[Wikipedia ${idx + 1}] ${item.title} (${item.url}):\n${item.extract}`)
+              .join('\n\n')
+          );
+          for (const item of verifiedWiki) {
+            collectedPublicSources.push({ url: item.url, title: item.title });
+          }
+          writeSseEvent(res, 'trace', {
+            id: `wiki-${Date.now()}`,
+            kind: 'search',
+            label: 'Researched verified references (Wikipedia)',
+            detail: verifiedWiki.map((w) => w.title).join(' · '),
+          });
         }
-        writeSseEvent(res, 'trace', {
-          id: `wiki-${Date.now()}`,
-          kind: 'search',
-          label: 'Researched verified references (Wikipedia)',
-          detail: verifiedWiki.map((w) => w.title).join(' · '),
-        });
-      }
 
-      if (collectedPublicSources.length > 0 && !closed) {
-        researchContext = researchParts.join('\n\n');
-        writeSseEvent(res, 'sources', {
-          sources: deduplicateSources(collectedPublicSources),
-        });
-      }
+        if (collectedPublicSources.length > 0 && !closed) {
+          researchContext = researchParts.join('\n\n');
+          writeSseEvent(res, 'sources', {
+            sources: deduplicateSources(collectedPublicSources),
+          });
+        }
 
-      if (wikiImages.length > 0 && !closed) {
-        collectedImages = wikiImages;
-        writeSseEvent(res, 'trace', {
-          id: `img-${Date.now()}`,
-          kind: 'search',
-          label: 'Found reference photos (Wikimedia Commons)',
-          detail: `${wikiImages.length} images — ${englishQuery || lastUserText}`,
-        });
-        writeSseEvent(res, 'images', { images: wikiImages });
-      }
+        if (wikiImages.length > 0 && !closed) {
+          collectedImages = wikiImages;
+          writeSseEvent(res, 'trace', {
+            id: `img-${Date.now()}`,
+            kind: 'search',
+            label: 'Found reference photos (Wikimedia Commons)',
+            detail: `${wikiImages.length} images — ${lookupQuery}`,
+          });
+          writeSseEvent(res, 'images', { images: wikiImages });
+        }
+      };
+
+      // Hard overall pre-stream cap so research never freezes first-token response
+      await withTimeout(researchPass(), 2800, undefined);
     }
 
-    const memoryContext = buildMemoryPromptContext(
-      rawRemembered.map((q: unknown) =>
-        typeof q === 'string'
-          ? { question: q }
-          : { question: typeof (q as { question?: unknown })?.question === 'string' ? (q as { question: string }).question : '' }
-      )
-    );
-    const mathCoachMode = !canvasMode && isMathHomeworkPrompt(lastUserText);
-    const revealFullAnswer = !canvasMode && isExplicitAnswerReveal(lastUserText);
-    const systemInstruction = buildUniversalChatInstruction(
-      mode,
-      memoryContext,
-      canvasMode,
-      researchContext,
-      allowPraiseEmoji,
-      needsPhoneticPrecision,
-      specialty,
-      mathCoachMode,
-      revealFullAnswer,
-      allowThaiScript
-    );
+    const memoryContext = simpleGreeting
+      ? ''
+      : buildMemoryPromptContext(
+          rawRemembered.map((q: unknown) =>
+            typeof q === 'string'
+              ? { question: q }
+              : {
+                  question:
+                    typeof (q as { question?: unknown })?.question === 'string'
+                      ? (q as { question: string }).question
+                      : '',
+                }
+          )
+        );
+    const mathCoachMode = !simpleGreeting && !isFocusedSkill && isMathHomeworkPrompt(lastUserText);
+    const revealFullAnswer =
+      !simpleGreeting && !isFocusedSkill && isExplicitAnswerReveal(lastUserText);
+    const systemInstruction = simpleGreeting
+      ? buildFastCasualInstruction(allowPraiseEmoji, allowThaiScript)
+      : buildUniversalChatInstruction(
+          mode,
+          memoryContext,
+          researchContext,
+          allowPraiseEmoji,
+          needsPhoneticPrecision,
+          specialty,
+          mathCoachMode,
+          revealFullAnswer,
+          allowThaiScript
+        );
 
     const buildInput = (includePriorHistory: boolean): string | Array<Record<string, unknown>> => {
+      const recentHistory = priorMessages.slice(-14);
       const promptText =
-        includePriorHistory && priorMessages.length > 0
-          ? `Conversation history:\n${priorMessages
+        !simpleGreeting && includePriorHistory && recentHistory.length > 0
+          ? `Conversation history:\n${recentHistory
               .map(
                 (m: { role: 'user' | 'assistant'; content: string }) =>
-                  `${m.role === 'user' ? 'User' : BRAND_NAME}: ${m.content.trim().slice(0, 2200)}`
+                  `${m.role === 'user' ? 'User' : BRAND_NAME}: ${m.content.trim().slice(0, 1400)}`
               )
               .join('\n\n')}\n\nLatest message:\n${
               lastUserText || 'Please review and explain the attached image or document.'
@@ -1204,10 +1403,21 @@ async function createApp() {
     };
 
     const wantsSearch =
-      !canvasMode &&
+      !simpleGreeting &&
+      !isFocusedSkill &&
+      collectedPublicSources.length === 0 &&
       shouldEnableWebSearch(lastUserText, mode) &&
       Date.now() >= searchQuotaCooldownUntil;
-    const hasUrlInPrompt = /https?:\/\/\S+/i.test(lastUserText);
+    const hasUrlInPrompt = !simpleGreeting && /https?:\/\/\S+/i.test(lastUserText);
+
+    const effectiveThinkingLevel = resolveThinkingLevel({
+      text: lastUserText,
+      mode,
+      specialty,
+      mathCoachMode,
+      revealFullAnswer,
+      needsPhoneticPrecision,
+    });
 
     const runStreamPass = async (opts: {
       usePreviousId: boolean;
@@ -1219,17 +1429,6 @@ async function createApp() {
         if (hasUrlInPrompt) tools.push({ type: 'url_context' });
       }
 
-      const effectiveThinkingLevel =
-        mode === 'deep' ||
-        mathCoachMode ||
-        revealFullAnswer ||
-        needsPhoneticPrecision ||
-        specialty === 'essay' ||
-        specialty === 'coding' ||
-        specialty === 'study'
-          ? 'high'
-          : 'minimal';
-
       const createPromise = ai.interactions.create({
         model: CHAT_MODEL_FAST,
         input: buildInput(!opts.usePreviousId) as never,
@@ -1240,7 +1439,7 @@ async function createApp() {
           thinking_level: effectiveThinkingLevel,
         },
         stream: true,
-        store: true,
+        store: false,
       });
 
       const stream =
@@ -1251,7 +1450,7 @@ async function createApp() {
                 setTimeout(() => {
                   createPromise.catch(() => {});
                   reject(new Error('SEARCH_TIMEOUT'));
-                }, 4500)
+                }, 2200)
               ),
             ])
           : await createPromise;
@@ -1356,11 +1555,12 @@ async function createApp() {
 
     try {
       let result: { fullText: string; interactionId: string; rawSources: Array<{ url?: string; title?: string }> } | null = null;
-      let usePrev = Boolean(previousInteractionId);
+      // Stateless multi-turn history works reliably across Cloud Run scaling / custom domains
+      let usePrev = false;
       let useTools = wantsSearch || hasUrlInPrompt;
       let emittedSearchNote = false;
 
-      if (!useTools && shouldEnableWebSearch(lastUserText, mode) && !closed) {
+      if (!useTools && !isFocusedSkill && shouldEnableWebSearch(lastUserText, mode) && !closed) {
         emittedSearchNote = true;
         writeSseEvent(res, 'trace', {
           id: `search-cooldown-${Date.now()}`,
@@ -1434,7 +1634,8 @@ async function createApp() {
           sources: mergedSources,
           images: collectedImages,
           mode,
-          useCanvas: canvasMode,
+          specialty,
+          useCanvas: false,
         });
         res.end();
       }
@@ -1498,6 +1699,8 @@ async function createApp() {
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.socket?.setNoDelay?.(true);
     res.flushHeaders?.();
     res.write(': connected\n\n');
 
@@ -1803,7 +2006,11 @@ async function createApp() {
   });
 
   // Mount Vite middleware in dev, or serve static dist in production
-  const isProd = process.env.NODE_ENV === 'production' || fs.existsSync(path.join(__dirname, 'dist', 'index.html')) && process.env.DISABLE_HMR === undefined && process.argv.includes('--prod');
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    (fs.existsSync(path.join(__dirname, 'dist', 'index.html')) &&
+      process.env.DISABLE_HMR === undefined &&
+      process.argv.includes('--prod'));
   if (isProd) {
     const distPath = path.join(__dirname, 'dist');
     app.use(express.static(distPath));
@@ -1821,6 +2028,17 @@ async function createApp() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`ZYROAI server running at http://localhost:${PORT}`);
+    // Non-blocking warmup so the first real user avoids cold TLS/connection latency
+    if (process.env.GEMINI_API_KEY) {
+      ai.interactions
+        .create({
+          model: CHAT_MODEL_FAST,
+          input: 'hi',
+          generation_config: { thinking_level: 'minimal' },
+          store: false,
+        })
+        .catch(() => {});
+    }
   });
 }
 

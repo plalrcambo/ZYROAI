@@ -87,20 +87,86 @@ ${trimmed}
 }
 
 /**
- * Validates plain-text reference files that can be attached in Canvas mode.
+ * Validates plain-text, source code, config, and security log files that can be attached
+ * for review, debugging, or defensive security hardening.
  */
-const ALLOWED_TEXT_EXTENSIONS = ['.txt', '.md', '.html', '.htm', '.css', '.js', '.json', '.csv'];
-export const MAX_TEXT_ATTACHMENT_BYTES = 100 * 1024;
+const ALLOWED_TEXT_EXTENSIONS = [
+  '.txt',
+  '.md',
+  '.markdown',
+  '.log',
+  '.html',
+  '.htm',
+  '.css',
+  '.scss',
+  '.less',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.jsx',
+  '.ts',
+  '.tsx',
+  '.vue',
+  '.svelte',
+  '.py',
+  '.rb',
+  '.go',
+  '.rs',
+  '.cs',
+  '.c',
+  '.h',
+  '.hpp',
+  '.cc',
+  '.cpp',
+  '.java',
+  '.kt',
+  '.swift',
+  '.php',
+  '.sql',
+  '.prisma',
+  '.graphql',
+  '.gql',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.ps1',
+  '.bat',
+  '.json',
+  '.jsonc',
+  '.csv',
+  '.tsv',
+  '.xml',
+  '.svg',
+  '.yaml',
+  '.yml',
+  '.toml',
+  '.ini',
+  '.conf',
+  '.cfg',
+  '.nginx',
+  '.htaccess',
+  '.env.example',
+  '.env.sample',
+  '.gitignore',
+  '.dockerignore',
+];
+const ALLOWED_SPECIAL_FILENAMES = ['dockerfile', 'makefile', 'procfile', 'caddyfile', 'nginx.conf', 'gemfile', 'cargo.toml', 'package.json', 'tsconfig.json', 'firestore.rules'];
+export const MAX_TEXT_ATTACHMENT_BYTES = 250 * 1024;
 
 export function isTextReferenceFile(fileName: string, mimeType: string): boolean {
-  const lower = (fileName ?? '').toLowerCase();
+  const lower = (fileName ?? '').trim().toLowerCase();
+  const baseName = lower.split(/[\\/]/).pop() ?? lower;
+  if (ALLOWED_SPECIAL_FILENAMES.includes(baseName)) return true;
   if (ALLOWED_TEXT_EXTENSIONS.some((ext) => lower.endsWith(ext))) return true;
+  if (mimeType && mimeType.startsWith('text/')) return true;
   return (
-    mimeType === 'text/plain' ||
-    mimeType === 'text/markdown' ||
-    mimeType === 'text/html' ||
-    mimeType === 'text/css' ||
-    mimeType === 'text/javascript' ||
-    mimeType === 'application/json'
+    mimeType === 'application/json' ||
+    mimeType === 'application/xml' ||
+    mimeType === 'application/javascript' ||
+    mimeType === 'application/x-javascript' ||
+    mimeType === 'application/typescript' ||
+    mimeType === 'application/x-sh' ||
+    mimeType === 'application/sql' ||
+    mimeType === 'application/x-yaml'
   );
 }

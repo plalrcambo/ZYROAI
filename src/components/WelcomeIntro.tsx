@@ -1,74 +1,68 @@
+import zyroIcon from '../assets/images/zyroai_site_icon_1798559063728.jpg';
+import { ZyroLogo } from './ZyroLogo';
 import {
   ArrowRight,
+  Code2,
   Globe2,
-  LayoutTemplate,
-  Mic,
+  PenLine,
   Sparkles,
-  Zap,
+  TableProperties,
+  BookOpenCheck,
 } from 'lucide-react';
-import mascotHero from '../assets/images/mascot_hero_1798362506836.jpg';
-import mascotAvatar from '../assets/images/mascot_avatar_1798362508378.jpg';
 
 interface WelcomeIntroProps {
   onStartChat: () => void;
-  onStartCanvas: () => void;
+  onStartCode: () => void;
 }
 
 const BENEFITS = [
   {
-    icon: Zap,
-    title: 'Auto · Daily · Pro',
-    desc: 'One smart selector adapts to every prompt — quick everyday answers or deep Pro reasoning.',
+    icon: Code2,
+    title: 'Code Mode',
+    desc: 'Write, debug, refactor, and explain code in Python, JS/TS, SQL, C++, and more with test cases.',
     accentBg: 'bg-[#EEFBE3]',
     accentText: 'text-[#3B8700]',
   },
   {
-    icon: Globe2,
-    title: 'Any Language, Live Research',
-    desc: 'Ask in English, Khmer, Japanese, French, or any language — ZYROAI responds fluently with verified sources.',
-    accentBg: 'bg-[#E9F6FF]',
-    accentText: 'text-[#0284C7]',
+    icon: PenLine,
+    title: 'Writing Studio',
+    desc: 'Polish grammar, rewrite tone, draft professional emails, reports, essays, and speeches cleanly.',
+    accentBg: 'bg-[#F3EEFF]',
+    accentText: 'text-[#7C3AED]',
   },
   {
-    icon: Mic,
-    title: 'Voice Input & Free AI Art',
-    desc: 'Speak naturally, paste screenshots with Ctrl+V, and generate custom artwork completely free.',
+    icon: BookOpenCheck,
+    title: 'Quiz & Flashcards',
+    desc: 'Upload notes, images, or PDFs and practice instantly with interactive quizzes and flip flashcards.',
     accentBg: 'bg-[#FFF3E6]',
     accentText: 'text-[#D97706]',
   },
   {
-    icon: LayoutTemplate,
-    title: 'Live Canvas Studio',
-    desc: 'Design modern interactive websites and preview them live side-by-side in desktop or mobile view.',
-    accentBg: 'bg-[#F3EEFF]',
-    accentText: 'text-[#7C3AED]',
+    icon: TableProperties,
+    title: 'Translate & Data',
+    desc: 'Translate any language with IPA & Khmer reading guides, or analyze CSV tables & Excel formulas.',
+    accentBg: 'bg-[#E9F6FF]',
+    accentText: 'text-[#0284C7]',
   },
 ];
 
-export function WelcomeIntro({ onStartChat, onStartCanvas }: WelcomeIntroProps) {
+export function WelcomeIntro({ onStartChat, onStartCode }: WelcomeIntroProps) {
   return (
     <div className="min-h-[100dvh] w-full bg-pastel-ambient flex flex-col text-[#111827]">
       {/* Clean Top Bar */}
       <header className="w-full max-w-[1140px] mx-auto px-4 sm:px-6 h-[74px] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img
-            src={mascotAvatar}
-            alt="ZYROAI"
-            className="w-10 h-10 rounded-full object-cover border-2 border-[#D9F2C2] shrink-0 shadow-sm"
-          />
-          <span className="text-[1.28rem] font-extrabold tracking-tight gradient-text-orange-red whitespace-nowrap">
-            ZYROAI
-          </span>
+        <div className="flex items-center min-w-0">
+          <ZyroLogo size="lg" />
         </div>
 
         <nav className="glass-pill-bar flex items-center gap-1" aria-label="Quick navigation">
           <button
             type="button"
-            onClick={onStartCanvas}
+            onClick={onStartCode}
             className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[0.84rem] font-semibold text-[#1F2937] hover:text-[#216100] hover:bg-white/60 transition-colors whitespace-nowrap cursor-pointer"
           >
-            <LayoutTemplate className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Canvas</span>
+            <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Code</span>
           </button>
           <button
             type="button"
@@ -91,7 +85,7 @@ export function WelcomeIntro({ onStartChat, onStartCanvas }: WelcomeIntroProps) 
             </h1>
 
             <p className="text-[1rem] sm:text-[1.08rem] leading-[1.68] text-[#4B5563] max-w-xl mx-auto lg:mx-0">
-              Study, research, write code, generate free visuals, speak by voice, or build live websites — in any language you speak.
+              Code smarter, polish writing, practice with interactive quizzes, translate with phonetics, analyze data, speak by voice, or generate free visuals — in any language.
             </p>
 
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-1">
@@ -106,31 +100,43 @@ export function WelcomeIntro({ onStartChat, onStartCanvas }: WelcomeIntroProps) 
 
               <button
                 type="button"
-                onClick={onStartCanvas}
+                onClick={onStartCode}
                 className="btn-liquid-glass h-12 px-6 text-[0.95rem] inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <LayoutTemplate className="w-4 h-4" aria-hidden="true" />
-                <span>Open Canvas Studio</span>
+                <Code2 className="w-4 h-4" aria-hidden="true" />
+                <span>Open Code Mode</span>
               </button>
             </div>
           </div>
 
           <div className="flex justify-center">
-            <div className="relative w-[220px] h-[220px] sm:w-[270px] sm:h-[270px] rounded-[32px] bg-[#F4FDE9] border-2 border-[#D9F2C2] p-3 flex items-center justify-center shadow-[0_6px_0_#CBE9AC]">
-              <img
-                src={mascotHero}
-                alt="ZYROAI mascot"
-                className="w-full h-full object-contain rounded-[24px] mix-blend-multiply"
-              />
+            <div className="relative w-full max-w-[340px] sm:max-w-[360px] aspect-[4/3] rounded-[32px] bg-gradient-to-br from-[#F0F9FF] via-white to-[#F2FCE8] border border-[#CFE9F8] p-7 sm:p-9 flex flex-col items-center justify-center gap-4 shadow-[0_18px_40px_rgba(2,132,199,0.14),0_2px_0_rgba(255,255,255,0.95)_inset]">
+              <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-[28px] overflow-hidden shadow-[0_16px_36px_rgba(2,132,199,0.34)] ring-2 ring-white/90">
+                <img
+                  src={zyroIcon}
+                  alt="ZYROAI"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover scale-[1.52] select-none"
+                />
+              </div>
+              <span className="text-[1.6rem] font-extrabold tracking-[-0.035em] leading-none font-[Plus_Jakarta_Sans,Inter,sans-serif]">
+                <span className="text-[#0F172A]">ZYRO</span>
+                <span className="bg-gradient-to-r from-[#0284C7] via-[#06B6D4] to-[#46A302] bg-clip-text text-transparent">
+                  AI
+                </span>
+              </span>
             </div>
           </div>
         </section>
 
         {/* Benefits Section */}
         <section aria-label="Key capabilities" className="space-y-4">
-          <h2 className="text-[1.25rem] sm:text-[1.4rem] font-extrabold tracking-[-0.02em] text-[#0F172A] text-center">
-            Everything you need in one workspace
-          </h2>
+          <div className="flex items-center justify-center gap-2 text-center">
+            <Globe2 className="w-5 h-5 text-[#46A302]" aria-hidden="true" />
+            <h2 className="text-[1.25rem] sm:text-[1.4rem] font-extrabold tracking-[-0.02em] text-[#0F172A]">
+              All specialist skills in one workspace
+            </h2>
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {BENEFITS.map((item) => {
