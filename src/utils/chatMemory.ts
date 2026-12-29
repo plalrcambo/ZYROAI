@@ -8,6 +8,7 @@ import type {
 
 export type TaskSpecialty =
   | 'security'
+  | 'diagram'
   | 'image_gen'
   | 'essay'
   | 'coding'
@@ -23,8 +24,14 @@ const MAX_REMEMBERED_QUESTIONS = 100;
 const SEARCH_INTENT_REGEX =
   /(https?:\/\/|ស្វែងរក|ស្រាវជ្រាវ|ព័ត៌មានថ្មី|ព័ត៌មានផ្ទាល់|ថ្ងៃនេះ|ឆ្នាំ\s*202\d|ចុងក្រោយ|តម្លៃ|អាកាសធាតុ|ពិន្ទុ|ប្រភព|ឯកសារយោង|ឯកសារពិត|ប្រវត្តិសាស្ត្រ|ប្រវត្តិ|ជីវប្រវត្តិ|វិទ្យាសាស្ត្រ|រកវេបសាយ|វេបសាយ|គេហទំព័រ|top\s*-?\s*up|search|research|latest|news|today|current|weather|price|stock|who won|who is|score|wikipedia|history|fact\s*check|verify)/i;
 
+const DIAGRAM_INTENT_REGEX =
+  /(គូស\s*រូប|គូស\s*(?:ត្រីកោណ|ចតុកោណ|ការេ|ការ៉េ|រង្វង់|ពហុកោណ|ប្រលេឡូក្រាម|ចតុកោណកែង|ចតុកោណព្នាយ|រូបធរណីមាត្រ|ក្រាហ្វ|ដ្យាក្រាម|បន្ទាត់|មុំ|ស៊ីឡាំង|កោណ|គូប|ពីរ៉ាមីត|ស្វ៊ែរ|វ៉ិចទ័រ|ប្រព័ន្ធអ័ក្ស)|គូរ\s*(?:ត្រីកោណ|ចតុកោណ|ការេ|ការ៉េ|រង្វង់|ក្រាហ្វ|ដ្យាក្រាម|រូបធរណីមាត្រ)|មិនចេះគូស|អត់ចេះគូស|ជួយគូស|draw\s+(?:a|an|the|me\s+a)?\s*(?:right\s+|isosceles\s+|equilateral\s+|scalene\s+|obtuse\s+|acute\s+)?(?:triangle|circle|square|rectangle|parallelogram|trapezoid|rhombus|pentagon|hexagon|octagon|polygon|cube|cylinder|cone|sphere|pyramid|prism|angle|graph|plot|parabola|coordinate|vector|number\s+line|venn\s+diagram|diagram|geometry|geometric\s+figure|figure|flowchart)|sketch\s+(?:a|an|the)?\s*(?:triangle|circle|square|rectangle|graph|diagram|figure|shape|geometry))/i;
+
+const LOGO_INTENT_REGEX =
+  /(?:\blogo\b|ឡូហ្គោ|ឡូហ្គូ|ស្លាកសញ្ញា|និមិត្តសញ្ញា(?:ក្រុមហ៊ុន|ហាង|ម៉ាក)?|brand\s*mark|monogram|company\s+emblem|business\s+emblem|app\s+icon|brand\s+icon|trademark)/i;
+
 const IMAGE_GEN_INTENT_REGEX =
-  /(បង្កើត\s*រូប(?:ភាព)?|គូរ\s*រូប(?:ភាព)?|ច្នៃ\s*រូប(?:ភាព)?|រចនា\s*រូប(?:ភាព)?|ធ្វើ\s*រូប(?:ភាព)?|បង្កើត\s*(?:logo|ឡូហ្គោ|poster|ផូស្ទ័រ|avatar|រូបតុក្កតា)|generate\s+(?:an?\s+)?(?:image|picture|photo|art|illustration|poster|logo)|create\s+(?:an?\s+)?(?:image|picture|art|illustration|poster|logo)|draw\s+(?:a|an|me|the)|ai\s+art)/i;
+  /(បង្កើត\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ|poster|ផូស្ទ័រ|avatar|រូបតុក្កតា|ស្លាកសញ្ញា|និមិត្តសញ្ញា)|គូរ\s*រូប(?:ភាព)?|ច្នៃ\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ)|រចនា\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ|ស្លាកសញ្ញា)|ធ្វើ\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ)|generate\s+(?:an?\s+)?(?:image|picture|photo|art|illustration|poster|logo|emblem|icon)|create\s+(?:an?\s+)?(?:image|picture|art|illustration|poster|logo|emblem|icon)|design\s+(?:a|an|me\s+a)?\s*(?:logo|emblem|brand\s*mark|icon|poster)|draw\s+(?:a|an|me|the)|ai\s+art)/i;
 
 const QUIZ_INTENT_REGEX =
   /(កម្រងសំណួរ|សំណួរអនុវត្ត|សំណួរពហុជ្រើសរើស|កាតរំលឹក|បង្កើត\s*លំហាត់|បង្កើត\s*សំណួរ|quiz|flashcards?|multiple[\s-]*choice|mcq|practice\s+test|mock\s+exam)/i;
@@ -111,7 +118,7 @@ export function resolveThinkingLevel(opts: {
     return opts.needsPhoneticPrecision || len >= 280 ? 'medium' : 'minimal';
   }
 
-  if (opts.specialty === 'security') {
+  if (opts.specialty === 'security' || opts.specialty === 'diagram') {
     return 'medium';
   }
 
@@ -158,7 +165,8 @@ export function classifyTaskSpecialty(
   const clean = (text ?? '').trim();
   if (!clean) return 'casual';
   if (isSimpleGreeting(clean)) return 'casual';
-  if (IMAGE_GEN_INTENT_REGEX.test(clean)) return 'image_gen';
+  if (DIAGRAM_INTENT_REGEX.test(clean) && !LOGO_INTENT_REGEX.test(clean)) return 'diagram';
+  if (IMAGE_GEN_INTENT_REGEX.test(clean) || LOGO_INTENT_REGEX.test(clean)) return 'image_gen';
   if (SECURITY_INTENT_REGEX.test(clean)) return 'security';
   if (QUIZ_INTENT_REGEX.test(clean)) return 'quiz';
   if (DATA_INTENT_REGEX.test(clean)) return 'data';
@@ -172,17 +180,39 @@ export function classifyTaskSpecialty(
 }
 
 /**
- * Decides whether to generate a brand-new bespoke free AI image right inside chat.
+ * Detects requests to draw a clean geometry figure, math shape, graph, or paper diagram.
+ */
+export function shouldDrawPaperDiagram(text: string, _useCanvas: boolean = false): boolean {
+  const clean = (text ?? '').trim();
+  if (!clean) return false;
+  if (LOGO_INTENT_REGEX.test(clean)) return false;
+  return DIAGRAM_INTENT_REGEX.test(clean);
+}
+
+/**
+ * Detects brand logo / emblem / icon design requests so they route to the crisp vector
+ * Brand Studio engine instead of random diffusion imagery.
+ */
+export function isLogoDesignPrompt(text: string): boolean {
+  const clean = (text ?? '').trim();
+  if (!clean) return false;
+  return LOGO_INTENT_REGEX.test(clean);
+}
+
+/**
+ * Decides whether to generate a brand-new bespoke free AI image/logo right inside chat.
+ * Paper geometry diagrams are handled separately by shouldDrawPaperDiagram.
  */
 export function shouldGenerateFreeImage(text: string, _useCanvas: boolean = false): boolean {
   const clean = (text ?? '').trim();
   if (!clean) return false;
-  return IMAGE_GEN_INTENT_REGEX.test(clean);
+  if (DIAGRAM_INTENT_REGEX.test(clean) && !LOGO_INTENT_REGEX.test(clean)) return false;
+  return IMAGE_GEN_INTENT_REGEX.test(clean) || LOGO_INTENT_REGEX.test(clean);
 }
 
 /**
  * Decides whether to attach Google Search grounding.
- * Keeps casual chat / greetings / jokes / essays / coding / quiz / translate / data / image gen clean and fast.
+ * Keeps casual chat / greetings / jokes / essays / coding / quiz / translate / data / diagrams / image gen clean and fast.
  */
 export function shouldEnableWebSearch(text: string, mode: ResearchMode): boolean {
   const clean = (text ?? '').trim();
@@ -190,6 +220,7 @@ export function shouldEnableWebSearch(text: string, mode: ResearchMode): boolean
   const specialty = classifyTaskSpecialty(clean, false);
   if (
     specialty === 'security' ||
+    specialty === 'diagram' ||
     specialty === 'image_gen' ||
     specialty === 'essay' ||
     specialty === 'coding' ||
@@ -264,7 +295,13 @@ export function shouldFetchLessonImages(text: string, useCanvas: boolean = false
   if (useCanvas) return false;
   const clean = (text ?? '').trim();
   if (!clean) return false;
-  if (IMAGE_GEN_INTENT_REGEX.test(clean)) return false;
+  if (
+    DIAGRAM_INTENT_REGEX.test(clean) ||
+    LOGO_INTENT_REGEX.test(clean) ||
+    IMAGE_GEN_INTENT_REGEX.test(clean)
+  ) {
+    return false;
+  }
   return IMAGE_INTENT_REGEX.test(clean);
 }
 

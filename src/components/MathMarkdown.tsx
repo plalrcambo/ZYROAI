@@ -19,6 +19,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from 'lucide-react';
+import { detectCodeTheme, tokenizeCodeLines } from '../utils/codeHighlight';
 import { sanitizeSafeUrl } from '../utils/solutionParser';
 import { detectCalloutTone } from '../utils/textQuality';
 import { sanitizeMathKhmerOverlap } from '../utils/tutorFlow';
@@ -27,6 +28,7 @@ interface MathMarkdownProps {
   content: string;
   className?: string;
   inline?: boolean;
+  securityContext?: boolean;
 }
 
 const BADGE_CLASS_MAP: Record<string, string> = {
@@ -236,28 +238,36 @@ function detectBadgeToneFromNode(node: ReactNode): ReturnType<typeof detectCallo
   return null;
 }
 
-function detectCodeLanguage(children: ReactNode): string {
+function detectRawCodeLanguage(children: ReactNode): string {
   const arr = Children.toArray(children);
   for (const child of arr) {
     if (!isValidElement(child)) continue;
     const props = child.props as { className?: string };
     const match = /language-([a-z0-9_+-]+)/i.exec(props.className ?? '');
     if (match?.[1]) {
-      const raw = match[1].toLowerCase();
-      return LANGUAGE_LABELS[raw] ?? raw.toUpperCase();
+      return match[1].toLowerCase();
     }
   }
-  return 'Code';
+  return '';
 }
 
-function CodeBlockCard({ children }: { children: ReactNode }) {
+function CodeBlockCard({
+  children,
+  securityContext = false,
+}: {
+  children: ReactNode;
+  securityContext?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
-  const language = detectCodeLanguage(children);
+  const rawLang = detectRawCodeLanguage(children);
+  const language = rawLang ? (LANGUAGE_LABELS[rawLang] ?? rawLang.toUpperCase()) : 'Code';
+  const rawCode = extractPlainText(children).replace(/\n$/, '');
+  const theme = detectCodeTheme(rawCode, rawLang, securityContext);
+  const lines = tokenizeCodeLines(rawCode, rawLang);
 
   const handleCopy = async () => {
     try {
-      const raw = extractPlainText(children).replace(/\n$/, '');
-      await navigator.clipboard.writeText(raw);
+      await navigator.clipboard.writeText(rawCode);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -265,32 +275,95 @@ function CodeBlockCard({ children }: { children: ReactNode }) {
     }
   };
 
+  const editorClass =
+    theme === 'security'
+      ? 'zyro-editor zyro-editor-security'
+      : theme === 'vulnerable'
+        ? 'zyro-editor zyro-editor-vulnerable'
+        : 'zyro-editor';
+
   return (
-    <div className="my-3.5 rounded-2xl overflow-hidden border border-[#1E293B] bg-[#0F172A] shadow-[0_6px_18px_-8px_rgba(15,23,42,0.45)] max-w-full">
-      <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-[#1E293B] border-b border-white/10">
-        <span className="inline-flex items-center rounded-md bg-white/10 px-2 py-0.5 text-[0.7rem] font-bold tracking-wide text-[#BAE6FD]">
-          {language}
-        </span>
+    <div className={editorClass} data-code-theme={theme}>
+      <div className="zyro-editor-bar">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0" aria-hidden="true">
+            <span className="zyro-dot bg-[#FF5F57]" />
+            <span className="zyro-dot bg-[#FEBC2E]" />
+            <span className="zyro-dot bg-[#28C840]" />
+          </div>
+          <span className="inline-flex items-center rounded-md bg-white/14 border border-white/22 px-1.5 sm:px-2 py-0.5 text-[0.65rem] sm:text-[0.68rem] font-bold tracking-wide text-[#F0F9FF] shrink-0">
+            {language}
+          </span>
+          {theme === 'security' && (
+            <span
+              className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/25 border border-[#6EE7B7]/65 px-1.5 sm:px-2 py-0.5 text-[0.62rem] sm:text-[0.66rem] font-extrabold tracking-wider text-[#A7F3D0] shrink-0"
+              title="Hardened security code"
+            >
+              <ShieldCheck className="w-3 h-3 text-[#4ADE80]" aria-hidden="true" />
+              <span className="hidden sm:inline">HARDENED</span>
+              <span className="sm:hidden">SAFE</span>
+            </span>
+          )}
+          {theme === 'vulnerable' && (
+            <span
+              className="inline-flex items-center gap-1 rounded-md bg-[#F43F5E]/28 border border-[#FDA4AF]/65 px-1.5 sm:px-2 py-0.5 text-[0.62rem] sm:text-[0.66rem] font-extrabold tracking-wider text-[#FFE4E6] shrink-0"
+              title="Vulnerable pattern — do not deploy"
+            >
+              <ShieldAlert className="w-3 h-3 text-[#FB7185]" aria-hidden="true" />
+              <span>RISK</span>
+            </span>
+          )}
+        </div>
         <button
           type="button"
           onClick={handleCopy}
           aria-label={copied ? 'Code copied' : 'Copy code'}
-          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[0.72rem] font-semibold text-[#E2E8F0] hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/22 px-2 sm:px-2.5 py-1 text-[0.68rem] sm:text-[0.72rem] font-semibold text-[#F0F9FF] hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           {copied ? (
-            <Check className="w-3.5 h-3.5 text-[#86EFAC]" aria-hidden="true" />
+            <Check className="w-3.5 h-3.5 text-[#4ADE80]" aria-hidden="true" />
           ) : (
             <Copy className="w-3.5 h-3.5" aria-hidden="true" />
           )}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          <span className={theme !== 'default' ? 'hidden sm:inline' : ''}>
+            {copied ? 'Copied' : 'Copy'}
+          </span>
         </button>
       </div>
-      <pre className="zyro-code-pre">{children}</pre>
+      <div className="zyro-editor-scroll">
+        <pre className="zyro-code-pre">
+          <code className={rawLang ? `language-${rawLang}` : undefined}>
+            <span className="zyro-editor-table">
+              {lines.map((lineTokens, lineIdx) => (
+                <span key={lineIdx} className="zyro-editor-row">
+                  <span className="zyro-editor-ln" aria-hidden="true">
+                    {lineIdx + 1}
+                  </span>
+                  <span className="zyro-editor-code">
+                    {lineTokens.length === 0
+                      ? '\u200B'
+                      : lineTokens.map((tok, tokIdx) => (
+                          <span key={tokIdx} className={`zyro-tok-${tok.type}`}>
+                            {tok.value}
+                          </span>
+                        ))}
+                  </span>
+                </span>
+              ))}
+            </span>
+          </code>
+        </pre>
+      </div>
     </div>
   );
 }
 
-export function MathMarkdown({ content, className = '', inline = false }: MathMarkdownProps) {
+export function MathMarkdown({
+  content,
+  className = '',
+  inline = false,
+  securityContext = false,
+}: MathMarkdownProps) {
   if (!content) return null;
 
   const safeContent = sanitizeMathKhmerOverlap(content);
@@ -321,7 +394,9 @@ export function MathMarkdown({ content, className = '', inline = false }: MathMa
           th: ({ children }) => <th>{decorateInlineChildren(children, 'th')}</th>,
           strong: ({ children }) => <strong>{decorateInlineChildren(children, 'st')}</strong>,
           em: ({ children }) => <em>{decorateInlineChildren(children, 'em')}</em>,
-          pre: ({ children }) => <CodeBlockCard>{children}</CodeBlockCard>,
+          pre: ({ children }) => (
+            <CodeBlockCard securityContext={securityContext}>{children}</CodeBlockCard>
+          ),
           code: ({ className: codeClassName, children, ...props }) => {
             const isFenced = Boolean(codeClassName && /language-/i.test(codeClassName));
             if (!isFenced) {

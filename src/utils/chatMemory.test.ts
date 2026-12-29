@@ -5,9 +5,11 @@ import {
   classifyTaskSpecialty,
   extractRememberedQuestions,
   filterSafeImageResults,
+  isLogoDesignPrompt,
   isSimpleGreeting,
   resolveEffectiveRequestMode,
   resolveThinkingLevel,
+  shouldDrawPaperDiagram,
   shouldEnableWebSearch,
   shouldFetchLessonImages,
   shouldFetchPublicResearch,
@@ -253,3 +255,18 @@ test('security mode and defensive intent route to Security Shield brain', () => 
     'medium'
   );
 });
+
+test('geometry drawing routes to paper diagram engine and logos route to Brand Studio', () => {
+  assert.equal(classifyTaskSpecialty('គូសរូបត្រីកោណ', false), 'diagram');
+  assert.equal(shouldDrawPaperDiagram('គូសរូបត្រីកោណកែង ABC ដែល AB = 6cm, BC = 8cm', false), true);
+  assert.equal(shouldGenerateFreeImage('គូសរូបត្រីកោណកែង ABC', false), false);
+  assert.equal(shouldFetchLessonImages('គូសរូបត្រីកោណ', false), false);
+  assert.equal(shouldEnableWebSearch('គូសរូបត្រីកោណ', 'deep'), false);
+  assert.equal(shouldDrawPaperDiagram('Draw a right triangle ABC with base 8cm', false), true);
+  assert.equal(isLogoDesignPrompt('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ'), true);
+  assert.equal(classifyTaskSpecialty('បង្កើតរូបឡូហ្គោបេតុងសម័យមួយ', false), 'image_gen');
+  assert.equal(shouldDrawPaperDiagram('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ', false), false);
+  assert.equal(shouldGenerateFreeImage('បង្កើតរូបឡូហ្គោបេតុងសម័យមួយ', false), true);
+  assert.equal(shouldFetchLessonImages('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ', false), false);
+});
+

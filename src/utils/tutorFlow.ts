@@ -644,6 +644,23 @@ export function buildDefaultFollowUpBranches(
     ];
   }
 
+  if (specialty === 'diagram') {
+    return [
+      {
+        label: 'Walk me through the next step',
+        prompt: 'Guide me through the next solving step from the diagram above without giving away the final number yet.',
+      },
+      {
+        label: 'Show the full step-by-step solution',
+        prompt: 'Please show the complete step-by-step solution based on the diagram above and verify the answer.',
+      },
+      {
+        label: 'Draw a similar practice problem',
+        prompt: 'Draw another clear geometry practice diagram with slightly different numbers and give me the starting formula.',
+      },
+    ];
+  }
+
   if (specialty === 'study' || specialty === 'research') {
     return [
       {

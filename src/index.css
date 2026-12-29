@@ -270,6 +270,13 @@
   font-family: var(--font-sans);
 }
 
+.study-prose h1:first-child,
+.study-prose h2:first-child,
+.study-prose h3:first-child,
+.study-prose h4:first-child {
+  margin-top: 0;
+}
+
 .study-prose h1 { font-size: 1.26rem; color: #0F172A; }
 .study-prose h2 {
   font-size: 1.13rem;
@@ -399,8 +406,8 @@
 .study-prose pre.zyro-code-pre {
   margin: 0;
   border-radius: 0;
-  background-color: #0F172A;
-  padding: 0.9rem 1.05rem;
+  background: transparent;
+  padding: 0;
 }
 
 .study-prose pre code {
@@ -408,6 +415,220 @@
   color: inherit;
   padding: 0;
 }
+
+/* Dreamy Liquid-Glass macOS Code Editor Window (inspired by user's sky glass mockup) */
+.zyro-editor {
+  position: relative;
+  margin: 1rem 0;
+  border-radius: 20px;
+  overflow: hidden;
+  max-width: 100%;
+  border: 1.5px solid rgba(255, 255, 255, 0.56);
+  background:
+    radial-gradient(280px 160px at 14% 12%, rgba(125, 211, 252, 0.34), transparent 72%),
+    radial-gradient(260px 180px at 88% 85%, rgba(186, 230, 253, 0.30), transparent 74%),
+    radial-gradient(220px 130px at 78% 14%, rgba(255, 255, 255, 0.16), transparent 70%),
+    linear-gradient(155deg, rgba(12, 74, 158, 0.94) 0%, rgba(15, 82, 168, 0.92) 48%, rgba(8, 56, 128, 0.96) 100%);
+  box-shadow:
+    0 14px 30px -10px rgba(14, 78, 166, 0.42),
+    0 2px 8px rgba(15, 23, 42, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.62),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.32);
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+}
+
+.zyro-editor-security {
+  border-color: rgba(110, 231, 183, 0.72);
+  background:
+    radial-gradient(300px 170px at 12% 10%, rgba(52, 211, 153, 0.30), transparent 72%),
+    radial-gradient(280px 190px at 88% 88%, rgba(34, 211, 238, 0.28), transparent 72%),
+    radial-gradient(220px 120px at 82% 8%, rgba(74, 222, 128, 0.18), transparent 70%),
+    linear-gradient(155deg, rgba(6, 46, 82, 0.97) 0%, rgba(7, 58, 78, 0.96) 46%, rgba(4, 34, 62, 0.98) 100%);
+  box-shadow:
+    0 16px 34px -10px rgba(5, 150, 105, 0.44),
+    0 0 0 1px rgba(52, 211, 153, 0.28),
+    inset 0 1.5px 0 rgba(167, 243, 208, 0.68),
+    inset 0 -1px 0 rgba(34, 211, 238, 0.42);
+}
+
+.zyro-editor-vulnerable {
+  border-color: rgba(251, 113, 133, 0.72);
+  background:
+    radial-gradient(280px 160px at 14% 12%, rgba(244, 63, 94, 0.30), transparent 72%),
+    radial-gradient(260px 170px at 88% 86%, rgba(251, 146, 60, 0.22), transparent 72%),
+    linear-gradient(155deg, rgba(68, 16, 42, 0.97) 0%, rgba(54, 15, 48, 0.96) 52%, rgba(38, 10, 32, 0.98) 100%);
+  box-shadow:
+    0 16px 34px -10px rgba(190, 18, 60, 0.42),
+    0 0 0 1px rgba(251, 113, 133, 0.28),
+    inset 0 1.5px 0 rgba(254, 205, 211, 0.56),
+    inset 0 -1px 0 rgba(251, 113, 133, 0.32);
+}
+
+.zyro-editor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.56rem 0.72rem;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+@media (min-width: 640px) {
+  .zyro-editor-bar {
+    gap: 0.5rem;
+    padding: 0.62rem 0.9rem;
+  }
+}
+
+.zyro-editor-security .zyro-editor-bar {
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0.18) 0%, rgba(16, 185, 129, 0.05) 100%);
+  border-bottom-color: rgba(110, 231, 183, 0.28);
+}
+
+.zyro-editor-vulnerable .zyro-editor-bar {
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.20) 0%, rgba(225, 29, 72, 0.06) 100%);
+  border-bottom-color: rgba(251, 113, 133, 0.28);
+}
+
+.zyro-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.55),
+    0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+@media (min-width: 640px) {
+  .zyro-dot {
+    width: 11px;
+    height: 11px;
+  }
+}
+
+.zyro-editor-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.85rem 0;
+}
+
+.zyro-editor-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.zyro-editor-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(186, 230, 253, 0.36);
+  border-radius: 9999px;
+}
+
+.zyro-editor-table {
+  display: table;
+  min-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 0.81rem;
+  line-height: 1.72;
+}
+
+@media (min-width: 640px) {
+  .zyro-editor-table {
+    font-size: 0.84rem;
+  }
+}
+
+.zyro-editor-row {
+  display: table-row;
+  transition: background-color 120ms ease;
+}
+
+.zyro-editor-row:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+}
+
+.zyro-editor-ln {
+  display: table-cell;
+  width: 2.35rem;
+  min-width: 2.35rem;
+  padding: 0 0.6rem 0 0.65rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+  color: rgba(186, 230, 253, 0.74);
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+@media (min-width: 640px) {
+  .zyro-editor-ln {
+    width: 2.75rem;
+    min-width: 2.75rem;
+    padding: 0 0.72rem 0 0.85rem;
+  }
+}
+
+.zyro-editor-security .zyro-editor-ln {
+  color: rgba(110, 231, 183, 0.76);
+  border-right-color: rgba(110, 231, 183, 0.24);
+}
+
+.zyro-editor-vulnerable .zyro-editor-ln {
+  color: rgba(253, 164, 175, 0.76);
+  border-right-color: rgba(251, 113, 133, 0.24);
+}
+
+.zyro-editor-code {
+  display: table-cell;
+  padding: 0 1.1rem 0 0.95rem;
+  white-space: pre;
+  color: #F8FAFC;
+}
+
+/* Default Dreamy Sky Glass syntax colors (matching user's sky editor mockup) */
+.zyro-tok-plain { color: #F0F9FF; }
+.zyro-tok-keyword { color: #F0ABFC; font-weight: 600; }
+.zyro-tok-security { color: #6EE7B7; font-weight: 700; }
+.zyro-tok-string { color: #67E8F9; }
+.zyro-tok-number { color: #FDBA74; }
+.zyro-tok-constant { color: #FCA5A5; font-weight: 600; }
+.zyro-tok-comment { color: #BAE6FD; opacity: 0.76; font-style: italic; }
+.zyro-tok-function { color: #7DD3FC; font-weight: 600; }
+.zyro-tok-property { color: #86EFAC; }
+.zyro-tok-operator { color: #E0F2FE; }
+.zyro-tok-punctuation { color: #FDE047; font-weight: 600; }
+.zyro-tok-tag { color: #FDA4AF; font-weight: 600; }
+.zyro-tok-type { color: #C4B5FD; }
+
+/* Hardened Security Glass — bold, high-contrast vivid defense colors */
+.zyro-editor-security .zyro-tok-plain { color: #ECFEFF; }
+.zyro-editor-security .zyro-tok-keyword { color: #F472B6; font-weight: 700; }
+.zyro-editor-security .zyro-tok-security {
+  color: #4ADE80;
+  font-weight: 700;
+  text-shadow: 0 0 10px rgba(74, 222, 128, 0.35);
+}
+.zyro-editor-security .zyro-tok-string { color: #22D3EE; font-weight: 500; }
+.zyro-editor-security .zyro-tok-number { color: #FB923C; font-weight: 600; }
+.zyro-editor-security .zyro-tok-constant { color: #FCD34D; font-weight: 700; }
+.zyro-editor-security .zyro-tok-comment { color: #A5F3FC; opacity: 0.80; font-style: italic; }
+.zyro-editor-security .zyro-tok-function { color: #5EEAD4; font-weight: 600; }
+.zyro-editor-security .zyro-tok-property { color: #38BDF8; font-weight: 600; }
+.zyro-editor-security .zyro-tok-operator { color: #E0F2FE; }
+.zyro-editor-security .zyro-tok-punctuation { color: #FACC15; font-weight: 700; }
+.zyro-editor-security .zyro-tok-tag { color: #FB7185; font-weight: 700; }
+.zyro-editor-security .zyro-tok-type { color: #C084FC; font-weight: 600; }
+
+/* Vulnerable / Risk Glass — unmistakable crimson alert contrast */
+.zyro-editor-vulnerable .zyro-tok-plain { color: #FFF1F2; }
+.zyro-editor-vulnerable .zyro-tok-keyword { color: #FB7185; font-weight: 700; }
+.zyro-editor-vulnerable .zyro-tok-security { color: #FBBF24; font-weight: 700; }
+.zyro-editor-vulnerable .zyro-tok-string { color: #FDE68A; }
+.zyro-editor-vulnerable .zyro-tok-number { color: #FDBA74; font-weight: 600; }
+.zyro-editor-vulnerable .zyro-tok-constant { color: #FDA4AF; font-weight: 700; }
+.zyro-editor-vulnerable .zyro-tok-comment { color: #FECDD3; opacity: 0.85; font-style: italic; }
+.zyro-editor-vulnerable .zyro-tok-function { color: #FDA4AF; font-weight: 600; }
+.zyro-editor-vulnerable .zyro-tok-property { color: #FED7AA; }
+.zyro-editor-vulnerable .zyro-tok-operator { color: #FECDD3; }
+.zyro-editor-vulnerable .zyro-tok-punctuation { color: #FACC15; font-weight: 600; }
 
 .study-prose table {
   width: 100%;

@@ -15,9 +15,11 @@ import {
 import {
   buildMemoryPromptContext,
   filterSafeImageResults,
+  isLogoDesignPrompt,
   isSimpleGreeting,
   resolveEffectiveRequestMode,
   resolveThinkingLevel,
+  shouldDrawPaperDiagram,
   shouldEnableWebSearch,
   shouldFetchLessonImages,
   shouldFetchPublicResearch,
@@ -653,6 +655,120 @@ async function filterRelevantWikipediaSources(
   }
 }
 
+async function generatePaperDiagram(
+  userPrompt: string,
+  hideFinalAnswer: boolean = false
+): Promise<{
+  image: LessonImage;
+  engine: string;
+  description: string;
+} | null> {
+  const clean = (userPrompt ?? '').trim();
+  if (!clean) return null;
+
+  let spec = clean;
+  try {
+    const res = await ai.interactions.create({
+      model: CHAT_MODEL_FAST,
+      input: `Extract an exact geometric / mathematical diagram specification in plain English from this request. Include: exact shape type (e.g., right triangle ABC, isosceles triangle, equilateral triangle, circle, rectangle, coordinate graph), vertices, given lengths/angles/heights, right angles, parallel/equal-side tick marks, and what unknown value is being asked for (label unknown as "?" or "x").${
+        hideFinalAnswer
+          ? ' CRITICAL: Do NOT compute or include the final numeric answer to any unknown.'
+          : ''
+      } Keep it concise and mathematically accurate (under 90 words).\n\nRequest: ${clean.slice(0, 600)}`,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+    const out = (res.output_text ?? '').trim();
+    if (out.length >= 8) spec = out.slice(0, 600);
+  } catch {
+    spec = clean.slice(0, 400);
+  }
+
+  try {
+    const svgRes = await ai.interactions.create({
+      model: CHAT_MODEL_FAST,
+      input: `You are a textbook math & geometry illustrator drawing neatly on graph paper. Create ONE crystal-clear, mathematically accurate SVG diagram (viewBox="0 0 1024 768") for this specification:\n"${spec}"\n\nStrict visual & math requirements:\n1. Paper background: warm white paper (#FFFEFA) with subtle rounded border (#CBD5E1, rx="20") and a clean light-blue graph grid pattern (<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"> with thin #E5EEF9 lines) inside the drawing area.\n2. Compute accurate proportional (x, y) pixel coordinates centered generously inside x=[160..864], y=[130..630] so NO vertex, label, or arrow is ever clipped or overlapping!\n3. Style like a clean ChatGPT / school textbook diagram:\n   - Main shape edges: crisp deep royal blue (#1D4ED8) or navy (#0F172A), stroke-width="4", stroke-linejoin="round", soft light-blue fill (#DBEAFE, fill-opacity="0.32").\n   - Right angles: exact small square corner marker (#059669, stroke-width="2.5") right at the 90° vertex.\n   - Equal sides: crisp short tick marks across equal edges.\n   - Dashed heights / altitudes / medians / radii: stroke="#059669", stroke-width="3", stroke-dasharray="10 7".\n   - Angle arcs: warm amber (#D97706, stroke-width="2.5", fill="rgba(251,191,36,0.16)").\n   - Vertices: solid circles (r="6", fill="#0F172A", stroke="#FFFFFF", stroke-width="2").\n   - Labels: large crisp sans-serif (<text font-family="Inter, Arial, sans-serif" font-weight="700">), vertices 28px (#0F172A), side/angle measurements 22px (#1E3A8A or #B45309), unknown values ("?", "x = ?", "h = ?") in bold crimson (#DC2626). Keep labels strictly ASCII letters, numbers, °, =, ?, and simple units (cm, m, deg) — NO Khmer script inside SVG so fonts render crisply everywhere.\n   - Add a clean short English/symbol title at top-left (e.g., "Triangle ABC", "Right Triangle ABC").\n4. ${
+        hideFinalAnswer
+          ? 'CRITICAL HOMEWORK RULE: Do NOT write the solved final answer anywhere in the SVG! Mark only the given values and put "?" for the unknown value.'
+          : 'Label all relevant sides, vertices, and angles accurately.'
+      }\n5. Security: NO <script>, NO <foreignObject>, NO external URLs, NO event handlers.\n6. Return ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
+      generation_config: { thinking_level: 'medium' },
+      store: false,
+    });
+    const safeSvg = sanitizeGeneratedSvg(svgRes.output_text ?? '');
+    if (safeSvg) {
+      const dataUrl = `data:image/svg+xml;base64,${Buffer.from(safeSvg, 'utf8').toString('base64')}`;
+      const shortTitle = stripThaiCharacters(clean).slice(0, 60);
+      return {
+        image: {
+          url: dataUrl,
+          thumbUrl: dataUrl,
+          title: shortTitle || 'Geometry Paper Diagram',
+          credit: 'ZYROAI Paper Diagram · Free',
+          isGenerated: true,
+        },
+        engine: 'ZYROAI Paper Diagram (Free)',
+        description: spec,
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+async function generateVectorLogo(userPrompt: string): Promise<{
+  image: LessonImage;
+  engine: string;
+  enhancedPrompt: string;
+} | null> {
+  const clean = (userPrompt ?? '').trim();
+  if (!clean) return null;
+
+  let logoBrief = clean;
+  try {
+    const res = await ai.interactions.create({
+      model: CHAT_MODEL_FAST,
+      input: `You are a senior brand identity director. Translate this logo request (which may be in Khmer, English, or another language) into a LITERAL, crystal-clear English brand design brief (under 65 words).\n\nSTRICT RULES:\n- Understand industry terms accurately (for example: Khmer "បេតុងសម័យ" = "modern concrete / structural cement construction", "ក្រុមហ៊ុន" = "company", "ហាងកាហ្វេ" = "coffee shop", "អចលនទ្រព្យ" = "real estate", "បច្ចេកវិទ្យា" = "technology").\n- Describe 2-3 literal, concrete geometric visual symbols that DIRECTLY represent that exact industry.\n- STRICTLY FORBID animals, goats, faces, mascots, or unrelated objects unless the user explicitly asked for an animal!\n- Suggest a refined 2-3 color studio palette and include any exact brand name ONLY if the user provided one.\nReturn ONLY the concise design brief.\n\nRequest: ${clean.slice(0, 400)}`,
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+    const out = (res.output_text ?? '').replace(/\s+/g, ' ').trim();
+    if (out.length >= 10) logoBrief = out.slice(0, 420);
+  } catch {
+    logoBrief = clean.slice(0, 260);
+  }
+
+  try {
+    const svgRes = await ai.interactions.create({
+      model: CHAT_MODEL_FAST,
+      input: `You are an elite minimalist brand logo designer (Pentagram / Swiss vector studio quality). Design ONE clean, razor-sharp, original company logo presentation as SVG (viewBox="0 0 1024 768") strictly matching this design brief:\n"${logoBrief}"\n\nStrict quality & anti-hallucination rules:\n- Depict ONLY the exact geometric symbols described in the brief (for example, modern concrete/construction = bold isometric concrete monolith blocks, architectural beams, structural hexagon/cube, clean diagonal slice, subtle chamfered edges; coffee = minimalist bean/cup/steam curve; tech = crisp geometric circuit/monogram).\n- ZERO random animals, ZERO goats, ZERO faces, ZERO cartoons, ZERO clipart, ZERO watermarks!\n- Presentation layout: clean studio backdrop (#F8FAFC with a subtle centered soft rounded emblem tile or clean open white studio card), main geometric logo mark perfectly centered around (512, 355) occupying ~280-340px width/height with crisp mathematical symmetry and balanced negative space.\n- Use refined multi-stop <linearGradient> fills in <defs>, clean crisp shadows/depth planes, harmonious 2-3 color palette.\n- Only include text wordmark below the mark if the brief explicitly gave a brand name (clean bold sans-serif geometric uppercase letters, well-spaced, centered at y="610"). Otherwise keep it a pure iconic brand mark with zero gibberish text!\n- Security: NO <script>, NO <foreignObject>, NO external URLs, NO event handlers.\n- Return ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
+      generation_config: { thinking_level: 'medium' },
+      store: false,
+    });
+    const safeSvg = sanitizeGeneratedSvg(svgRes.output_text ?? '');
+    if (safeSvg) {
+      const dataUrl = `data:image/svg+xml;base64,${Buffer.from(safeSvg, 'utf8').toString('base64')}`;
+      const shortTitle = stripThaiCharacters(clean).slice(0, 60);
+      return {
+        image: {
+          url: dataUrl,
+          thumbUrl: dataUrl,
+          title: shortTitle || 'Custom Brand Logo',
+          credit: 'ZYROAI Brand Studio · Free',
+          isGenerated: true,
+        },
+        engine: 'ZYROAI Brand Studio (Free)',
+        enhancedPrompt: logoBrief,
+      };
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
 async function generateFreeImage(userPrompt: string): Promise<{
   image: LessonImage;
   engine: string;
@@ -661,12 +777,18 @@ async function generateFreeImage(userPrompt: string): Promise<{
   const clean = (userPrompt ?? '').trim();
   if (!clean) return null;
 
+  // Logos, brand marks & emblems ALWAYS use the crisp vector Brand Studio engine
+  // (never random free diffusion models that hallucinate animals or watermarks).
+  if (isLogoDesignPrompt(clean)) {
+    return generateVectorLogo(clean);
+  }
+
   let enhancedPrompt = clean;
   try {
     const res = await ai.interactions.create({
       model: CHAT_MODEL_FAST,
-      input: `Translate and expand this user image request into ONE vivid, detailed English art prompt (under 35 words) suitable for a high-quality AI image generator. Describe subject, style, lighting, mood, and composition. No NSFW, no gore, no text-heavy logos unless asked. Return ONLY the plain English prompt.\n\nRequest: ${clean.slice(0, 320)}`,
-      generation_config: { thinking_level: 'minimal' },
+      input: `Translate this image request literally into ONE vivid, accurate English visual prompt (under 35 words). Keep the EXACT requested subject, material, and setting. NEVER invent animals, people, goats, logos, or unrelated objects that the user did not ask for. Return ONLY the plain English prompt.\n\nRequest: ${clean.slice(0, 320)}`,
+      generation_config: { thinking_level: 'low' },
       store: false,
     });
     const out = (res.output_text ?? '').replace(/["'`\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -675,14 +797,14 @@ async function generateFreeImage(userPrompt: string): Promise<{
     enhancedPrompt = clean.slice(0, 200);
   }
 
-  // Tier 1: 100% free real AI diffusion via Pollinations.ai (no API key required)
+  // Tier 1: Bespoke Pollinations diffusion (with enhance=false so subject is never randomly mutated)
   const seed = Math.floor(Math.random() * 999999);
   const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
     enhancedPrompt
-  )}?width=1024&height=768&seed=${seed}&nologo=true&enhance=true`;
+  )}?width=1024&height=768&seed=${seed}&nologo=true&enhance=false`;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 16000);
+    const timer = setTimeout(() => controller.abort(), 14000);
     const pollRes = await fetch(pollUrl, {
       signal: controller.signal,
       headers: { Accept: 'image/*' },
@@ -691,7 +813,7 @@ async function generateFreeImage(userPrompt: string): Promise<{
     const ctype = (pollRes.headers.get('content-type') || '').toLowerCase();
     if (pollRes.ok && ctype.startsWith('image/')) {
       const buf = Buffer.from(await pollRes.arrayBuffer());
-      if (buf.byteLength >= 4000) {
+      if (buf.byteLength >= 8000) {
         const mime = ctype.split(';')[0].trim();
         const safeMime =
           mime === 'image/png' || mime === 'image/webp' ? mime : 'image/jpeg';
@@ -718,8 +840,8 @@ async function generateFreeImage(userPrompt: string): Promise<{
   try {
     const svgRes = await ai.interactions.create({
       model: CHAT_MODEL_FAST,
-      input: `You are an elite digital illustrator. Create a breathtaking, museum-quality, richly layered SVG illustration (viewBox="0 0 1024 768") depicting this scene:\n"${enhancedPrompt}"\n\nRequirements:\n- Rich color palette, multi-stop <linearGradient> and <radialGradient> lighting in <defs>, soft atmospheric depth (sky/background layer, midground silhouettes, detailed foreground subject, subtle rim highlights and shadows).\n- Smooth organic Bézier curves and balanced composition. Do NOT use external URLs, <script>, <foreignObject>, event handlers, or cluttered text.\n- Return ONLY the raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
-      generation_config: { thinking_level: 'high' },
+      input: `You are an elite digital illustrator. Create a clean, crisp, richly layered SVG illustration (viewBox="0 0 1024 768") depicting EXACTLY this subject:\n"${enhancedPrompt}"\n\nRequirements:\n- Stay strictly faithful to the requested subject (NEVER draw random animals or unrelated objects).\n- Rich color palette, multi-stop <linearGradient> and <radialGradient> lighting in <defs>, soft atmospheric depth.\n- Smooth organic Bézier curves and balanced composition. Do NOT use external URLs, <script>, <foreignObject>, event handlers, or cluttered text.\n- Return ONLY the raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
+      generation_config: { thinking_level: 'medium' },
       store: false,
     });
     const safeSvg = sanitizeGeneratedSvg(svgRes.output_text ?? '');
@@ -858,9 +980,18 @@ Deliver thorough, high-rigor help beyond a surface reply:
               : specialty === 'study'
                 ? `\n\nSpecialty: Study & Problem Solving:
 - Explain step by step, highlight core formulas/concepts, show concrete examples, verify results, and end with 1 quick practice question in the user's language.`
+                : specialty === 'diagram'
+                  ? `\n\nSpecialty: **Textbook Paper Geometry & Diagram Drawer** — CRITICAL!
+- A crisp graph-paper visual diagram has ALREADY been drawn directly above this reply (when successful) so the student can see it like a real drawing on paper!
+- **STRICTLY NEVER** print raw ASCII art, raw \`<svg>\` code, HTML, or Python/matplotlib code to draw the figure.
+- In the user's exact language, explain the figure clearly:
+  1. Mention that they can view the paper diagram above (click to zoom or save as PNG).
+  2. List the labeled vertices, sides, angles, and key geometric properties shown in the drawing.
+  3. **If this is a geometry/math problem** (and the user did NOT explicitly ask for the full final answer): give the starting formula(s) in \`$$ ... $$\` (no Khmer inside \`$...$\`), set up the **first starting step ONLY**, and **DO NOT reveal the final numeric answer** — invite them to compute it and send it back to check!
+  4. If they only asked to draw a simple shape (e.g. a triangle), warmly describe its parts and basic formulas (perimeter & area) clearly using highlights.`
                 : specialty === 'image_gen'
-                  ? `\n\nSpecialty: Free AI Image Generation:
-- The image has already been generated below this message (when successful). Write a short, warm description in the user's language noting they can click to zoom or download it. Never output inline SVG or ASCII art.`
+                  ? `\n\nSpecialty: Free AI Image & Brand Logo Studio:
+- The custom visual/logo has already been generated right above this message (when successful). Write a short, warm description in the user's language describing the exact design elements created and noting they can click to zoom or save as PNG. Never output raw SVG or ASCII art.`
                   : specialty === 'casual'
                     ? `\n\nMode: Casual Conversation:
 - Respond warmly, naturally, and concisely (with light wit when fitting) in the user's language. Do NOT attach unrequested research citations.`
@@ -1182,12 +1313,23 @@ async function createApp() {
       requestedAssistantMode === 'data';
 
     const wantsSecurityKnowledge = !simpleGreeting && specialty === 'security';
+    const wantsPaperDiagram =
+      !simpleGreeting && !isFocusedSkill && shouldDrawPaperDiagram(lastUserText, false);
     const wantsGeneratedImage =
-      !simpleGreeting && !isFocusedSkill && shouldGenerateFreeImage(lastUserText, false);
+      !simpleGreeting &&
+      !isFocusedSkill &&
+      !wantsPaperDiagram &&
+      shouldGenerateFreeImage(lastUserText, false);
     const wantsPublicResearch =
-      !simpleGreeting && !isFocusedSkill && shouldFetchPublicResearch(lastUserText, mode, false);
+      !simpleGreeting &&
+      !isFocusedSkill &&
+      !wantsPaperDiagram &&
+      shouldFetchPublicResearch(lastUserText, mode, false);
     const wantsImages =
-      !simpleGreeting && !isFocusedSkill && shouldFetchLessonImages(lastUserText, false);
+      !simpleGreeting &&
+      !isFocusedSkill &&
+      !wantsPaperDiagram &&
+      shouldFetchLessonImages(lastUserText, false);
 
     let researchContext = '';
     const collectedPublicSources: Array<{ url: string; title: string }> = [];
@@ -1232,11 +1374,33 @@ async function createApp() {
       }
     }
 
+    if (wantsPaperDiagram && !closed) {
+      writeSseEvent(res, 'trace', {
+        id: `diagram-${Date.now()}`,
+        kind: 'thinking',
+        label: 'Drawing clean diagram on paper',
+        detail: lastUserText.slice(0, 80),
+      });
+      const hideFinalAnswer = !isExplicitAnswerReveal(lastUserText);
+      const drawn = await generatePaperDiagram(lastUserText, hideFinalAnswer);
+      if (drawn && !closed) {
+        collectedImages = [drawn.image];
+        writeSseEvent(res, 'trace', {
+          id: `diagram-done-${Date.now()}`,
+          kind: 'verify',
+          label: `Diagram ready (${drawn.engine})`,
+          detail: drawn.description.slice(0, 140),
+        });
+        writeSseEvent(res, 'images', { images: [drawn.image] });
+      }
+    }
+
     if (wantsGeneratedImage && !closed) {
+      const isLogo = isLogoDesignPrompt(lastUserText);
       writeSseEvent(res, 'trace', {
         id: `genimg-${Date.now()}`,
         kind: 'thinking',
-        label: 'Generating free AI image',
+        label: isLogo ? 'Designing custom vector logo' : 'Generating free AI image',
         detail: lastUserText.slice(0, 80),
       });
       const generated = await generateFreeImage(lastUserText);
@@ -1245,7 +1409,7 @@ async function createApp() {
         writeSseEvent(res, 'trace', {
           id: `genimg-done-${Date.now()}`,
           kind: 'verify',
-          label: `Image generated (${generated.engine})`,
+          label: `${isLogo ? 'Logo ready' : 'Image generated'} (${generated.engine})`,
           detail: generated.enhancedPrompt,
         });
         writeSseEvent(res, 'images', { images: [generated.image] });

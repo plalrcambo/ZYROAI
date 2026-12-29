@@ -1,4 +1,4 @@
-import { isSafePublicHttpsUrl } from './textQuality';
+import { isSafePublicHttpsUrl } from './textQuality.ts';
 
 export const PUBLIC_APIS_REPO_URL = 'https://github.com/public-apis/public-apis';
 export const PUBLIC_APIS_RAW_README_URL =

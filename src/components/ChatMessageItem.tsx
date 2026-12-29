@@ -228,6 +228,7 @@ export function ChatMessageItem({
       specialty === 'quiz' ||
       specialty === 'translate' ||
       specialty === 'data' ||
+      specialty === 'diagram' ||
       specialty === 'security' ||
       specialty === 'research');
   const effectiveBranches =
@@ -236,38 +237,42 @@ export function ChatMessageItem({
       : buildDefaultFollowUpBranches(specialty, isMathCoach);
   const summaryFallback = isMathCoach
     ? 'Use the formula and steps above to try solving it yourself first. Pick any next step below to continue!'
-    : specialty === 'essay'
-      ? 'Writing draft and polish complete. Pick an option below to refine tone, structure, or examples!'
-      : specialty === 'coding'
-        ? 'The code above is ready to run. Pick an option below to walk through it or add tests!'
-        : specialty === 'quiz'
-          ? 'Your interactive quiz and flashcards are ready above. Pick a next step below to keep practicing!'
-          : specialty === 'translate'
-            ? 'Translation and pronunciation guide ready. Pick a follow-up below for examples or formal tone!'
-            : specialty === 'data'
-              ? 'Data analysis complete. Pick an option below for formulas, insights, or chart suggestions!'
-              : specialty === 'security'
-                ? 'Defensive security review ready — apply the hardened code and safeguards above to protect your site.'
-                : specialty === 'research'
-                  ? 'Summarized from verified sources. Pick an option below to dig deeper!'
-                  : 'Key takeaway ready! Choose a quick follow-up below to continue exploring.';
+    : specialty === 'diagram'
+      ? 'Your paper diagram is ready above! Use the starting steps to try solving it, or choose a next step below.'
+      : specialty === 'essay'
+        ? 'Writing draft and polish complete. Pick an option below to refine tone, structure, or examples!'
+        : specialty === 'coding'
+          ? 'The code above is ready to run. Pick an option below to walk through it or add tests!'
+          : specialty === 'quiz'
+            ? 'Your interactive quiz and flashcards are ready above. Pick a next step below to keep practicing!'
+            : specialty === 'translate'
+              ? 'Translation and pronunciation guide ready. Pick a follow-up below for examples or formal tone!'
+              : specialty === 'data'
+                ? 'Data analysis complete. Pick an option below for formulas, insights, or chart suggestions!'
+                : specialty === 'security'
+                  ? 'Defensive security review ready — apply the hardened code and safeguards above to protect your site.'
+                  : specialty === 'research'
+                    ? 'Summarized from verified sources. Pick an option below to dig deeper!'
+                    : 'Key takeaway ready! Choose a quick follow-up below to continue exploring.';
   const summaryBody = parsedTutor.summaryText || summaryFallback;
   const thinkingLabel =
-    specialty === 'image_gen'
-      ? 'Generating image'
-      : specialty === 'security'
-        ? 'Auditing security'
-        : specialty === 'coding'
-          ? 'Writing code'
-          : specialty === 'essay'
-            ? 'Polishing writing'
-            : specialty === 'quiz'
-              ? 'Creating quiz'
-              : specialty === 'translate'
-                ? 'Translating'
-                : specialty === 'data'
-                  ? 'Analyzing data'
-                  : 'Thinking';
+    specialty === 'diagram'
+      ? 'Drawing diagram on paper'
+      : specialty === 'image_gen'
+        ? 'Designing image'
+        : specialty === 'security'
+          ? 'Auditing security'
+          : specialty === 'coding'
+            ? 'Writing code'
+            : specialty === 'essay'
+              ? 'Polishing writing'
+              : specialty === 'quiz'
+                ? 'Creating quiz'
+                : specialty === 'translate'
+                  ? 'Translating'
+                  : specialty === 'data'
+                    ? 'Analyzing data'
+                    : 'Thinking';
   const showThinkingPlaceholder =
     isStreaming &&
     isLastAssistant &&
@@ -275,6 +280,109 @@ export function ChatMessageItem({
     parsedTutor.quizItems.length === 0 &&
     parsedTutor.flashcards.length === 0 &&
     !message.error;
+
+  const hasVisualHero = Boolean(
+    message.images &&
+      message.images.some(
+        (i) => i.isGenerated && i.url.startsWith('data:image/svg+xml')
+      )
+  );
+
+  const renderImagesBlock = () => {
+    if (!message.images || message.images.length === 0) return null;
+    return (
+      <div className="space-y-2 pt-1">
+        <p className="text-[0.8rem] font-bold text-[#3B8700]">
+          {message.images.some((i) => /Paper Diagram/i.test(i.credit || ''))
+            ? 'Geometry Diagram (Paper View)'
+            : message.images.some((i) => /Brand Studio/i.test(i.credit || ''))
+              ? 'Custom Vector Logo (Free · No Watermark)'
+              : message.images.some((i) => i.isGenerated)
+                ? 'Generated Artwork (Free)'
+                : `Reference Images (${message.images.length})`}
+        </p>
+        <div
+          className={`grid gap-3 ${
+            message.images.length === 1
+              ? 'grid-cols-1 max-w-xl'
+              : message.images.length === 2
+                ? 'grid-cols-1 sm:grid-cols-2'
+                : 'grid-cols-1 sm:grid-cols-3'
+          }`}
+        >
+          {message.images.map((img, idx) => {
+            const isVectorCard = Boolean(
+              img.isGenerated && img.url.startsWith('data:image/svg+xml')
+            );
+            return (
+              <figure
+                key={img.isGenerated ? `gen-${idx}` : img.thumbUrl}
+                className="rounded-2xl bg-white border-2 border-[#E5E7EB] shadow-[0_3px_0_#E5E7EB] overflow-hidden flex flex-col"
+              >
+                <button
+                  type="button"
+                  onClick={() => setActiveImage(img)}
+                  aria-label={`Expand image ${img.title}`}
+                  className={`relative group aspect-[4/3] w-full overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#58CC02] ${
+                    isVectorCard ? 'bg-[#FFFEFA] p-1.5' : 'bg-[#F6FCEF]'
+                  }`}
+                >
+                  <img
+                    src={img.thumbUrl}
+                    alt={img.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className={`w-full h-full transition-transform duration-300 ${
+                      isVectorCard
+                        ? 'object-contain group-hover:scale-[1.02]'
+                        : 'object-cover group-hover:scale-105'
+                    }`}
+                  />
+                  <span className="pointer-events-none absolute right-2.5 bottom-2.5 z-10">
+                    <span className="w-8 h-8 rounded-full btn-liquid-glass text-[#2E7200] flex items-center justify-center">
+                      <ZoomIn className="w-4 h-4" aria-hidden="true" />
+                    </span>
+                  </span>
+                </button>
+                <figcaption className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                  <p className="text-[0.8rem] font-bold text-[#1F2937] line-clamp-2 leading-[1.45]">
+                    {img.title}
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    {img.sourceUrl ? (
+                      <a
+                        href={img.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[0.7rem] text-[#46A302] hover:underline truncate"
+                      >
+                        <span className="truncate">{img.credit || 'Wikimedia Commons'}</span>
+                        <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <span className="text-[0.72rem] font-semibold text-[#46A302] truncate">
+                        {img.credit || 'ZYROAI · Free'}
+                      </span>
+                    )}
+                    {img.isGenerated && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadImage(img)}
+                        className="btn-liquid-glass px-2.5 py-1 text-[0.72rem] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Download className="w-3 h-3" aria-hidden="true" />
+                        <span>Save</span>
+                      </button>
+                    )}
+                  </div>
+                </figcaption>
+              </figure>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="flex items-start gap-2.5 sm:gap-3.5 w-full min-w-0">
@@ -370,8 +478,16 @@ export function ChatMessageItem({
           </div>
         )}
 
+        {/* Paper diagrams & custom vector logos sit prominently ABOVE the explanation */}
+        {hasVisualHero && renderImagesBlock()}
+
         {/* Main formatted answer */}
-        {displayContent && <MathMarkdown content={displayContent} />}
+        {displayContent && (
+          <MathMarkdown
+            content={displayContent}
+            securityContext={specialty === 'security' || message.assistantMode === 'security'}
+          />
+        )}
 
         {/* Interactive quiz & flashcard blocks when emitted */}
         {parsedTutor.quizItems.length > 0 && (
@@ -381,82 +497,8 @@ export function ChatMessageItem({
           <InteractiveFlashcards cards={parsedTutor.flashcards} />
         )}
 
-        {/* Real verified educational photos OR free AI-generated artwork */}
-        {message.images && message.images.length > 0 && (
-          <div className="space-y-2 pt-1">
-            <p className="text-[0.8rem] font-bold text-[#3B8700]">
-              {message.images.some((i) => i.isGenerated)
-                ? 'Generated Image (Free)'
-                : `Reference Images (${message.images.length})`}
-            </p>
-            <div
-              className={`grid gap-3 ${
-                message.images.length === 1
-                  ? 'grid-cols-1 max-w-lg'
-                  : message.images.length === 2
-                    ? 'grid-cols-1 sm:grid-cols-2'
-                    : 'grid-cols-1 sm:grid-cols-3'
-              }`}
-            >
-              {message.images.map((img, idx) => (
-                <figure
-                  key={img.isGenerated ? `gen-${idx}` : img.thumbUrl}
-                  className="rounded-2xl bg-white border-2 border-[#E5E7EB] shadow-[0_3px_0_#E5E7EB] overflow-hidden flex flex-col"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveImage(img)}
-                    aria-label={`Expand image ${img.title}`}
-                    className="relative group aspect-[4/3] w-full bg-[#F6FCEF] overflow-hidden cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#58CC02]"
-                  >
-                    <img
-                      src={img.thumbUrl}
-                      alt={img.title}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    />
-                    <span className="absolute right-2 bottom-2 w-8 h-8 rounded-full btn-liquid-glass text-[#2E7200] flex items-center justify-center">
-                      <ZoomIn className="w-4 h-4" aria-hidden="true" />
-                    </span>
-                  </button>
-                  <figcaption className="p-2.5 space-y-1.5 flex-1 flex flex-col justify-between">
-                    <p className="text-[0.8rem] font-bold text-[#1F2937] line-clamp-2 leading-[1.45]">
-                      {img.title}
-                    </p>
-                    <div className="flex items-center justify-between gap-2">
-                      {img.sourceUrl ? (
-                        <a
-                          href={img.sourceUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[0.7rem] text-[#46A302] hover:underline truncate"
-                        >
-                          <span className="truncate">{img.credit || 'Wikimedia Commons'}</span>
-                          <ExternalLink className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                        </a>
-                      ) : (
-                        <span className="text-[0.72rem] font-semibold text-[#46A302] truncate">
-                          {img.credit || 'ZYROAI · Free'}
-                        </span>
-                      )}
-                      {img.isGenerated && (
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadImage(img)}
-                          className="btn-liquid-glass px-2.5 py-1 text-[0.72rem] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                        >
-                          <Download className="w-3 h-3" aria-hidden="true" />
-                          <span>Save</span>
-                        </button>
-                      )}
-                    </div>
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* Real verified educational photos OR raster AI-generated artwork */}
+        {!hasVisualHero && renderImagesBlock()}
 
         {/* In-page Lightbox Modal for full-size educational image */}
         {activeImage && (
