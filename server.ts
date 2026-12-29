@@ -50,6 +50,10 @@ import {
   MAX_AUDIO_BYTES,
   normalizeAudioMimeType,
 } from './src/utils/audioHelper.ts';
+import {
+  buildRightTriangleInfographicSvg,
+  parseRightTriangleSpec,
+} from './src/utils/geometryMath.ts';
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
@@ -666,32 +670,85 @@ async function generatePaperDiagram(
   const clean = (userPrompt ?? '').trim();
   if (!clean) return null;
 
+  // 1. Deterministic sub-pixel exact engine for right triangles & Pythagorean theorem
+  const exactRightTriangle = parseRightTriangleSpec(clean, hideFinalAnswer);
+  if (exactRightTriangle) {
+    const rawSvg = buildRightTriangleInfographicSvg(exactRightTriangle);
+    const safeSvg = sanitizeGeneratedSvg(rawSvg);
+    if (safeSvg) {
+      const dataUrl = `data:image/svg+xml;base64,${Buffer.from(safeSvg, 'utf8').toString('base64')}`;
+      const [topV, cornerV, rightV] = exactRightTriangle.vertices;
+      return {
+        image: {
+          url: dataUrl,
+          thumbUrl: dataUrl,
+          title: `Right Triangle ${topV}${rightV}${cornerV} — Pythagorean Theorem`,
+          credit: 'ZYROAI Exact Math Infographic · Free',
+          isGenerated: true,
+        },
+        engine: 'ZYROAI Exact Math Infographic (Free)',
+        description: `Mathematically scaled right triangle ${topV}${rightV}${cornerV} with 90° angle at ${cornerV}${
+          exactRightTriangle.showWorkedCalculation ? ' and verified Pythagorean calculation.' : ' (coach mode — final answer hidden).'
+        }`,
+      };
+    }
+  }
+
+  // 2. Upgraded scientific & geometry SVG illustrator (all shapes, 3D solids, physics, circuits, waves)
   let spec = clean;
   try {
     const res = await ai.interactions.create({
       model: CHAT_MODEL_FAST,
-      input: `Extract an exact geometric / mathematical diagram specification in plain English from this request. Include: exact shape type (e.g., right triangle ABC, isosceles triangle, equilateral triangle, circle, rectangle, coordinate graph), vertices, given lengths/angles/heights, right angles, parallel/equal-side tick marks, and what unknown value is being asked for (label unknown as "?" or "x").${
+      input: `You are an advanced educational diagram and scientific illustration planner. Extract a mathematically & scientifically exact plain-English specification from this request. Include:
+- Exact subject & figure type (triangle, circle, polygon, 3D shape, free-body force diagram, motion graph, electric circuit, wave, optics/lens, mechanics).
+- All vertices, exact given side lengths/angles/values (NEVER alter given values, NEVER invent missing numbers!), right-angle markers (90°), equal-side ticks, directional arrows for physics forces/current/velocity/rays, and key formula if relevant.
+- Unknown values to solve should be marked "?" or "x".${
         hideFinalAnswer
           ? ' CRITICAL: Do NOT compute or include the final numeric answer to any unknown.'
           : ''
-      } Keep it concise and mathematically accurate (under 90 words).\n\nRequest: ${clean.slice(0, 600)}`,
+      }
+If the prompt has a mathematical contradiction (e.g., invalid triangle sides) or insufficient info, state "NEEDS_CLARIFICATION: <reason>".
+Keep it concise (under 100 words).\n\nRequest: ${clean.slice(0, 650)}`,
       generation_config: { thinking_level: 'low' },
       store: false,
     });
     const out = (res.output_text ?? '').trim();
-    if (out.length >= 8) spec = out.slice(0, 600);
+    if (/^NEEDS_CLARIFICATION:/i.test(out)) return null;
+    if (out.length >= 8) spec = out.slice(0, 650);
   } catch {
-    spec = clean.slice(0, 400);
+    spec = clean.slice(0, 420);
   }
 
   try {
     const svgRes = await ai.interactions.create({
       model: CHAT_MODEL_FAST,
-      input: `You are a textbook math & geometry illustrator drawing neatly on graph paper. Create ONE crystal-clear, mathematically accurate SVG diagram (viewBox="0 0 1024 768") for this specification:\n"${spec}"\n\nStrict visual & math requirements:\n1. Paper background: warm white paper (#FFFEFA) with subtle rounded border (#CBD5E1, rx="20") and a clean light-blue graph grid pattern (<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"> with thin #E5EEF9 lines) inside the drawing area.\n2. Compute accurate proportional (x, y) pixel coordinates centered generously inside x=[160..864], y=[130..630] so NO vertex, label, or arrow is ever clipped or overlapping!\n3. Style like a clean ChatGPT / school textbook diagram:\n   - Main shape edges: crisp deep royal blue (#1D4ED8) or navy (#0F172A), stroke-width="4", stroke-linejoin="round", soft light-blue fill (#DBEAFE, fill-opacity="0.32").\n   - Right angles: exact small square corner marker (#059669, stroke-width="2.5") right at the 90° vertex.\n   - Equal sides: crisp short tick marks across equal edges.\n   - Dashed heights / altitudes / medians / radii: stroke="#059669", stroke-width="3", stroke-dasharray="10 7".\n   - Angle arcs: warm amber (#D97706, stroke-width="2.5", fill="rgba(251,191,36,0.16)").\n   - Vertices: solid circles (r="6", fill="#0F172A", stroke="#FFFFFF", stroke-width="2").\n   - Labels: large crisp sans-serif (<text font-family="Inter, Arial, sans-serif" font-weight="700">), vertices 28px (#0F172A), side/angle measurements 22px (#1E3A8A or #B45309), unknown values ("?", "x = ?", "h = ?") in bold crimson (#DC2626). Keep labels strictly ASCII letters, numbers, °, =, ?, and simple units (cm, m, deg) — NO Khmer script inside SVG so fonts render crisply everywhere.\n   - Add a clean short English/symbol title at top-left (e.g., "Triangle ABC", "Right Triangle ABC").\n4. ${
+      input: `You are an advanced educational diagram and scientific illustration AI.
+Priority: MATHEMATICAL & SCIENTIFIC ACCURACY FIRST, visual beauty second!
+Create ONE crisp, high-resolution SVG educational infographic (viewBox="0 0 1024 768") for this specification:
+"${spec}"
+
+Strict visual & scientific design requirements:
+1. Clean airy white & light-blue educational infographic backdrop:
+   - Rounded light-blue sky gradient background (#E0F2FE → #F0F9FF → #DBEAFE, rx="28") with soft white glow and subtle light-blue grid pattern (<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"> with thin #93C5FD opacity 0.25 lines) inside a rounded frame (x="20" y="20" width="984" height="728" rx="22").
+   - Clean crisp title at top-left (x="52" y="64", bold navy #1E3A8A).
+2. Left/main drawing zone (x=[80..540] if formula card on right, or centered x=[120..904] for wide circuits/waves/graphs):
+   - Compute accurate proportional (x, y) pixel coordinates. Verify every angle, perpendicular corner, tangent, force arrow direction, circuit loop, and wave period mathematically BEFORE emitting SVG!
+   - Geometry shapes: bold royal-blue edges (#1D4ED8, stroke-width="5.5"), soft sky fill (#BFDBFE fill-opacity="0.35"), dark navy vertex dots (r="7.5" with white stroke), crisp green square corner marker for 90° angles, amber angle arcs, crimson (#E11D48) side/unknown labels placed strictly outside midpoints with ZERO overlap.
+   - Physics & science illustrations: crisp standard textbook symbols (battery, resistor zigzag, bulb, switch, ammeter; arrows with proper <marker> arrowheads for forces F, mg, N, f, velocity v, acceleration a, light rays; clean labeled crest/trough/wavelength/amplitude for waves).
+   - 3D shapes (cube, cylinder, cone, pyramid, prism, sphere): accurate perspective with dashed hidden back edges.
+3. Optional right-hand frosted white/sky cards (with crisp royal-blue header tab #2563EB→#1E3A8A) displaying the relevant FORMULA and KEY DEFINITIONS cleanly when helpful.
+4. Labels strictly ASCII letters, numbers, standard math/physics symbols (², ³, √, π, θ, Ω, °, =, ?, →, cm, m, N, V, A, Hz, s) — NO Khmer script inside SVG so fonts render crisply across every device (Khmer explanations appear right below in HTML).
+5. Strict accuracy rules:
+   - NEVER draw incorrect angles or distorted shapes.
+   - NEVER randomly place overlapping labels.
+   - NEVER change given numerical values or invent missing values.
+   - ${
         hideFinalAnswer
-          ? 'CRITICAL HOMEWORK RULE: Do NOT write the solved final answer anywhere in the SVG! Mark only the given values and put "?" for the unknown value.'
-          : 'Label all relevant sides, vertices, and angles accurately.'
-      }\n5. Security: NO <script>, NO <foreignObject>, NO external URLs, NO event handlers.\n6. Return ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
+          ? 'HOMEWORK COACH RULE: Do NOT reveal the solved final numeric answer anywhere in the SVG! Show only the given values, formula, and "?" for unknowns.'
+          : 'Label all relevant components, directions, formulas, and verified values clearly.'
+      }
+6. Security: NO <script>, NO <foreignObject>, NO external URLs, NO event handlers.
+7. Return ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
       generation_config: { thinking_level: 'medium' },
       store: false,
     });
@@ -703,11 +760,11 @@ async function generatePaperDiagram(
         image: {
           url: dataUrl,
           thumbUrl: dataUrl,
-          title: shortTitle || 'Geometry Paper Diagram',
-          credit: 'ZYROAI Paper Diagram · Free',
+          title: shortTitle || 'Educational Diagram',
+          credit: 'ZYROAI Science & Math Studio · Free',
           isGenerated: true,
         },
-        engine: 'ZYROAI Paper Diagram (Free)',
+        engine: 'ZYROAI Science & Math Studio (Free)',
         description: spec,
       };
     }
@@ -981,14 +1038,18 @@ Deliver thorough, high-rigor help beyond a surface reply:
                 ? `\n\nSpecialty: Study & Problem Solving:
 - Explain step by step, highlight core formulas/concepts, show concrete examples, verify results, and end with 1 quick practice question in the user's language.`
                 : specialty === 'diagram'
-                  ? `\n\nSpecialty: **Textbook Paper Geometry & Diagram Drawer** — CRITICAL!
-- A crisp graph-paper visual diagram has ALREADY been drawn directly above this reply (when successful) so the student can see it like a real drawing on paper!
+                  ? `\n\nSpecialty: **Educational Diagram & Scientific Illustration AI** — MATHEMATICAL ACCURACY FIRST!
+- A clean, mathematically scaled sky-blue & white educational diagram infographic has ALREADY been drawn directly above this reply (when mathematically valid) so the student can zoom or save it as PNG!
 - **STRICTLY NEVER** print raw ASCII art, raw \`<svg>\` code, HTML, or Python/matplotlib code to draw the figure.
-- In the user's exact language, explain the figure clearly:
-  1. Mention that they can view the paper diagram above (click to zoom or save as PNG).
-  2. List the labeled vertices, sides, angles, and key geometric properties shown in the drawing.
-  3. **If this is a geometry/math problem** (and the user did NOT explicitly ask for the full final answer): give the starting formula(s) in \`$$ ... $$\` (no Khmer inside \`$...$\`), set up the **first starting step ONLY**, and **DO NOT reveal the final numeric answer** — invite them to compute it and send it back to check!
-  4. If they only asked to draw a simple shape (e.g. a triangle), warmly describe its parts and basic formulas (perimeter & area) clearly using highlights.`
+- **Strict Accuracy Rules**:
+  - NEVER change given numerical values, NEVER invent missing measurements, and NEVER pretend contradictory numbers form a valid triangle/shape.
+  - If information is missing or contradictory (e.g., triangle sides violate the Pythagorean theorem or triangle inequality), politely explain the issue and ask for clarification!
+- In the **exact language of the user's message** (e.g., crystal-clear correctly spelled Khmer such as \`ជ្រុងឈម\`, \`ជ្រុងជាប់\`, \`អ៊ីប៉ូតេនុស\`, \`កំណត់សម្គាល់\`, \`ដំណោះស្រាយ\` — or English):
+  1. Mention they can inspect the diagram above (click to zoom or save as PNG).
+  2. Clearly list the labeled vertices, sides/components, directional arrows (for physics), angles, and exact meanings of each symbol (e.g., \`a\`, \`b\`, \`c\`).
+  3. Present the core formula(s) in standalone \`$$ ... $$\` blocks (NO Khmer inside \`$...$\` or \`$$...$$\`).
+  4. **If this is a complete worked example / theorem verification** (e.g., all 3 sides given like \`3, 4, 5\`) OR the user explicitly asked for the full solution: show the exact verified step-by-step calculation cleanly (e.g., \`3^2 + 4^2 = 5^2\`, \`9 + 16 = 25\`, \`25 = 25\`).
+  5. **If this is an unsolved homework problem** (one unknown side/value and user did NOT ask for the full final answer): give the formula and the **first starting setup ONLY**, and **DO NOT reveal the final numeric answer** — invite them to compute and reply to check!`
                 : specialty === 'image_gen'
                   ? `\n\nSpecialty: Free AI Image & Brand Logo Studio:
 - The custom visual/logo has already been generated right above this message (when successful). Write a short, warm description in the user's language describing the exact design elements created and noting they can click to zoom or save as PNG. Never output raw SVG or ASCII art.`

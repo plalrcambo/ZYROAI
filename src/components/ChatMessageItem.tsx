@@ -293,8 +293,10 @@ export function ChatMessageItem({
     return (
       <div className="space-y-2 pt-1">
         <p className="text-[0.8rem] font-bold text-[#3B8700]">
-          {message.images.some((i) => /Paper Diagram/i.test(i.credit || ''))
-            ? 'Geometry Diagram (Paper View)'
+          {message.images.some((i) =>
+            /Paper Diagram|Exact Math Infographic|Science & Math Studio/i.test(i.credit || '')
+          )
+            ? 'Educational Diagram & Formula View'
             : message.images.some((i) => /Brand Studio/i.test(i.credit || ''))
               ? 'Custom Vector Logo (Free · No Watermark)'
               : message.images.some((i) => i.isGenerated)
