@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeft, Plus } from 'lucide-react';
+import { Crown, PanelLeft, Plus } from 'lucide-react';
 import type {
   AssistantMode,
   ChatAttachment,
@@ -26,6 +26,9 @@ import { ChatSidebar } from './components/ChatSidebar';
 import { ChatMessageItem } from './components/ChatMessageItem';
 import { ChatComposer, type TextReferenceAttachment } from './components/ChatComposer';
 import { WelcomeIntro } from './components/WelcomeIntro';
+import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
+import { ProUpgradeModal } from './components/ProUpgradeModal';
+import { ProAvatar } from './components/ProAvatar';
 
 const QUICK_PROMPTS = [
   'Write a clean TypeScript debounce hook with unit tests',
@@ -55,6 +58,12 @@ export default function App() {
   const [textRef, setTextRef] = useState<TextReferenceAttachment | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
+
+  // Auth session token stays strictly in JS/React memory (never stored in localStorage)
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [proModalOpen, setProModalOpen] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -176,9 +185,13 @@ export default function App() {
     }));
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (authToken) {
+        headers.Authorization = `Bearer ${authToken}`;
+      }
       const response = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         signal: controller.signal,
         body: JSON.stringify({
           mode: targetConversation.mode,
@@ -447,15 +460,49 @@ export default function App() {
     return null;
   }, [messages]);
 
+  const handleAuthenticated = (token: string, user: AuthenticatedUser) => {
+    setAuthToken(token);
+    setCurrentUser(user);
+  };
+
+  const handleSignOut = () => {
+    const tokenToRevoke = authToken;
+    setAuthToken(null);
+    setCurrentUser(null);
+    if (tokenToRevoke) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenToRevoke}` },
+      }).catch(() => {});
+    }
+  };
+
   if (showIntro) {
     return (
-      <WelcomeIntro
-        onStartChat={() => setShowIntro(false)}
-        onStartCode={() => {
-          setShowIntro(false);
-          setAssistantMode('code');
-        }}
-      />
+      <>
+        <WelcomeIntro
+          onStartChat={() => setShowIntro(false)}
+          onStartCode={() => {
+            setShowIntro(false);
+            setAssistantMode('code');
+          }}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onOpenUpgrade={() => setProModalOpen(true)}
+        />
+        <AuthModal
+          open={authModalOpen}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthenticated={handleAuthenticated}
+        />
+        <ProUpgradeModal
+          open={proModalOpen}
+          user={currentUser}
+          token={authToken}
+          onClose={() => setProModalOpen(false)}
+          onRequireLogin={() => setAuthModalOpen(true)}
+          onUserUpdated={setCurrentUser}
+        />
+      </>
     );
   }
 
@@ -466,11 +513,15 @@ export default function App() {
         activeId={activeId}
         isDesktopOpen={desktopSidebarOpen}
         isMobileOpen={mobileDrawerOpen}
+        user={currentUser}
         onCloseMobile={() => setMobileDrawerOpen(false)}
         onGoHome={() => setShowIntro(true)}
         onNewChat={handleNewChat}
         onSelectChat={handleSelectChat}
         onDeleteChat={handleDeleteChat}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenUpgrade={() => setProModalOpen(true)}
+        onSignOut={handleSignOut}
       />
 
       <div className="flex-1 min-w-0 flex flex-col h-full bg-pastel-ambient">
@@ -505,6 +556,45 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {!currentUser?.isPro && (
+              <button
+                type="button"
+                onClick={() => setProModalOpen(true)}
+                className="btn-liquid-glass h-9 px-3.5 text-[0.82rem] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Crown className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
+                <span>Upgrade</span>
+              </button>
+            )}
+
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => setProModalOpen(true)}
+                aria-label={`Account ${currentUser.email}`}
+                className="inline-flex items-center gap-2 pl-0.5 pr-1.5 py-0.5 rounded-full hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
+              >
+                <ProAvatar
+                  email={currentUser.email}
+                  isPro={currentUser.isPro}
+                  isAdmin={currentUser.isAdmin}
+                  size="sm"
+                  useLogo={currentUser.isPro}
+                />
+                <span className="hidden md:inline text-[0.8rem] font-semibold text-[#374151] max-w-[140px] truncate">
+                  {currentUser.email.split('@')[0]}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="btn-liquid-glass h-9 px-3.5 text-[0.82rem] inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Sign In
+              </button>
+            )}
+
             <button
               type="button"
               onClick={handleNewChat}
@@ -626,6 +716,20 @@ export default function App() {
           </div>
         )}
       </div>
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
+      />
+      <ProUpgradeModal
+        open={proModalOpen}
+        user={currentUser}
+        token={authToken}
+        onClose={() => setProModalOpen(false)}
+        onRequireLogin={() => setAuthModalOpen(true)}
+        onUserUpdated={setCurrentUser}
+      />
     </div>
   );
 }

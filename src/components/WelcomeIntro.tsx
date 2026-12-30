@@ -13,6 +13,8 @@ import {
 interface WelcomeIntroProps {
   onStartChat: () => void;
   onStartCode: () => void;
+  onOpenAuth?: () => void;
+  onOpenUpgrade?: () => void;
 }
 
 const BENEFITS = [
@@ -46,7 +48,12 @@ const BENEFITS = [
   },
 ];
 
-export function WelcomeIntro({ onStartChat, onStartCode }: WelcomeIntroProps) {
+export function WelcomeIntro({
+  onStartChat,
+  onStartCode,
+  onOpenAuth,
+  onOpenUpgrade,
+}: WelcomeIntroProps) {
   return (
     <div className="min-h-[100dvh] w-full bg-pastel-ambient flex flex-col text-[#111827]">
       {/* Clean Top Bar */}
@@ -56,14 +63,24 @@ export function WelcomeIntro({ onStartChat, onStartCode }: WelcomeIntroProps) {
         </div>
 
         <nav className="glass-pill-bar flex items-center gap-1" aria-label="Quick navigation">
-          <button
-            type="button"
-            onClick={onStartCode}
-            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[0.84rem] font-semibold text-[#1F2937] hover:text-[#216100] hover:bg-white/60 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Code</span>
-          </button>
+          {onOpenUpgrade && (
+            <button
+              type="button"
+              onClick={onOpenUpgrade}
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[0.84rem] font-semibold text-[#1F2937] hover:text-[#0369A1] hover:bg-white/60 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span>Pricing</span>
+            </button>
+          )}
+          {onOpenAuth && (
+            <button
+              type="button"
+              onClick={onOpenAuth}
+              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[0.84rem] font-semibold text-[#1F2937] hover:text-[#216100] hover:bg-white/60 transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <span>Sign In</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onStartChat}

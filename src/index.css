@@ -240,6 +240,11 @@
   color: transparent;
 }
 
+/* Crisp glowing ring badge for verified PRO subscribers & Admins */
+.zyro-pro-ring {
+  background: conic-gradient(from 135deg, #0284C7, #06B6D4, #46A302, #58CC02, #0284C7);
+}
+
 /* Smooth rounded Khmer chat prose & KaTeX typography */
 .study-prose {
   font-size: 0.96rem;

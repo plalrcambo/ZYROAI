@@ -55,7 +55,24 @@ import {
   buildRightTriangleInfographicSvg,
   parseRightTriangleSpec,
 } from './src/utils/geometryMath.ts';
+import crypto from 'crypto';
 import { verifyMarkdownCodeBlocks } from './src/utils/codeVerify.ts';
+import {
+  getPlanById,
+  isAdminEmail,
+  isProActive,
+  isValidEmail,
+  normalizeEmail,
+  PRO_BENEFITS_EN,
+  PRO_PLANS,
+} from './src/utils/plans.ts';
+import {
+  createKhqrPayment,
+  KhqrApiError,
+  resolveExpectedLivemode,
+} from './src/server/khqrpay.ts';
+import { createDefaultPaymentStore, toPublicUser } from './src/server/paymentStore.ts';
+import { createKhqrWebhookHandler } from './src/server/khqrWebhook.ts';
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
@@ -1145,10 +1162,285 @@ function buildFastCasualInstruction(
 async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
+
+  const paymentStore = createDefaultPaymentStore();
+
+  // Requirement 1: Mount KHQRPay webhook with raw body parser BEFORE express.json()
+  app.post(
+    '/api/webhooks/khqrpay',
+    express.raw({ type: 'application/json', limit: '32kb' }),
+    createKhqrWebhookHandler({
+      store: paymentStore,
+      getSigningSecret: () => process.env.KHQRPAY_WEBHOOK_SECRET,
+      getExpectedLivemode: () => resolveExpectedLivemode(process.env),
+    })
+  );
+
   app.use(express.json({ limit: '16mb' }));
 
+  const extractBearerToken = (req: Request): string => {
+    const header = req.get('authorization') ?? '';
+    if (header.toLowerCase().startsWith('bearer ')) {
+      return header.slice(7).trim();
+    }
+    return '';
+  };
+
+  const resolveAuthenticatedUser = async (req: Request) => {
+    const token = extractBearerToken(req);
+    if (!token) return null;
+    return paymentStore.getUserBySessionToken(token);
+  };
+
+  const verifyAdminBootstrapCode = (provided: string): boolean => {
+    const expected = (process.env.ADMIN_BOOTSTRAP_SECRET ?? '').trim();
+    if (!expected) return true;
+    if (!provided) return false;
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  };
+
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, hasApiKey: Boolean(process.env.GEMINI_API_KEY) });
+    res.json({
+      ok: true,
+      hasApiKey: Boolean(process.env.GEMINI_API_KEY),
+      hasKhqrPay: Boolean((process.env.KHQRPAY_SECRET_KEY ?? '').trim()),
+    });
+  });
+
+  app.get('/api/billing/plans', (_req: Request, res: Response) => {
+    res.json({
+      plans: PRO_PLANS,
+      benefits: PRO_BENEFITS_EN,
+      khqrConfigured: Boolean((process.env.KHQRPAY_SECRET_KEY ?? '').trim()),
+      mode: resolveExpectedLivemode(process.env) ? 'live' : 'test',
+    });
+  });
+
+  app.post('/api/auth/register', async (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const adminCode = typeof req.body?.adminCode === 'string' ? req.body.adminCode.trim() : '';
+
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Please enter a valid email address.' });
+      return;
+    }
+    if (password.length < 8 || password.length > 128) {
+      res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
+      return;
+    }
+    if (isAdminEmail(email) && !verifyAdminBootstrapCode(adminCode)) {
+      res.status(403).json({
+        error: 'This owner email requires the admin verification code set on the server.',
+        code: 'admin_code_required',
+      });
+      return;
+    }
+
+    try {
+      const user = await paymentStore.createUser(email, password);
+      const { token } = await paymentStore.createSession(user.id);
+      res.status(201).json({
+        token,
+        user: toPublicUser(user),
+      });
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'email_exists') {
+        res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+        return;
+      }
+      res.status(500).json({ error: 'Could not create account. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!isValidEmail(email) || !password) {
+      res.status(400).json({ error: 'Please enter both your email and password.' });
+      return;
+    }
+
+    try {
+      const user = await paymentStore.verifyUserCredentials(email, password);
+      if (!user) {
+        res.status(401).json({ error: 'Invalid email or password.' });
+        return;
+      }
+      const { token } = await paymentStore.createSession(user.id);
+      res.json({
+        token,
+        user: toPublicUser(user),
+      });
+    } catch {
+      res.status(500).json({ error: 'Could not sign in. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/logout', async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      await paymentStore.deleteSession(token);
+    }
+    res.json({ ok: true });
+  });
+
+  app.get('/api/me', async (req: Request, res: Response) => {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Not signed in.' });
+      return;
+    }
+    res.json({ user: toPublicUser(user) });
+  });
+
+  app.post('/api/billing/checkout', async (req: Request, res: Response) => {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Please sign in before upgrading to Pro.' });
+      return;
+    }
+    if (user.isAdmin) {
+      res.status(400).json({
+        error: 'Your owner account already includes full Pro access for free.',
+        code: 'admin_already_pro',
+      });
+      return;
+    }
+
+    const planId = typeof req.body?.planId === 'string' ? req.body.planId.trim() : '';
+    const plan = getPlanById(planId);
+    if (!plan) {
+      res.status(400).json({ error: 'Invalid subscription plan selected.' });
+      return;
+    }
+
+    const secretKey = (process.env.KHQRPAY_SECRET_KEY ?? '').trim();
+    if (!secretKey) {
+      res.status(503).json({
+        error:
+          'KHQRPay is not configured yet. Please add KHQRPAY_SECRET_KEY and KHQRPAY_WEBHOOK_SECRET in server environment secrets.',
+        code: 'khqrpay_not_configured',
+      });
+      return;
+    }
+
+    const orderId = `ord_${crypto.randomBytes(10).toString('hex')}`;
+    const idempotencyKey = `${orderId}-attempt-1`;
+
+    try {
+      // Price comes strictly from server catalog (PRO_PLANS) — never from client input
+      const order = await paymentStore.createOrder({
+        id: orderId,
+        userId: user.id,
+        planId: plan.id,
+        expectedAmount: plan.amountUsd,
+        expectedCurrency: plan.currency,
+        durationDays: plan.durationDays,
+        idempotencyKey,
+      });
+
+      const created = await createKhqrPayment({
+        secretKey,
+        idempotencyKey,
+        referenceId: order.id,
+        amount: plan.amountUsd,
+        currency: plan.currency,
+        metadata: {
+          order_id: order.id,
+          user_id: user.id,
+          plan_id: plan.id,
+        },
+      });
+
+      const p = created.payment;
+      const updated = await paymentStore.attachPaymentToOrder(order.id, {
+        paymentId: String(p.id ?? ''),
+        checkoutUrl: typeof p.checkout_url === 'string' ? p.checkout_url : null,
+        qrString: typeof p.qr_string === 'string' ? p.qr_string : null,
+        qrCardSvgUrl: created.qrCardSvgUrl,
+        conversionRate:
+          typeof p.conversion_rate === 'number' || typeof p.conversion_rate === 'string'
+            ? p.conversion_rate
+            : null,
+        requestedAmount:
+          typeof p.requested_amount === 'number' || typeof p.requested_amount === 'string'
+            ? p.requested_amount
+            : null,
+        requestedCurrency:
+          typeof p.requested_currency === 'string' ? p.requested_currency : null,
+        displayAmount:
+          typeof p.amount === 'number' || typeof p.amount === 'string' ? p.amount : plan.amountUsd,
+        displayCurrency: typeof p.currency === 'string' ? p.currency : plan.currency,
+        expiresAt: typeof p.expires_at === 'string' ? p.expires_at : null,
+      });
+
+      res.status(201).json({
+        order: {
+          id: updated.id,
+          planId: updated.planId,
+          status: updated.status,
+          expectedAmount: updated.expectedAmount,
+          expectedCurrency: updated.expectedCurrency,
+          paymentId: updated.paymentId,
+          checkoutUrl: updated.checkoutUrl,
+          qrString: updated.qrString,
+          qrCardSvgUrl: updated.qrCardSvgUrl,
+          conversionRate: updated.conversionRate,
+          requestedAmount: updated.requestedAmount,
+          requestedCurrency: updated.requestedCurrency,
+          displayAmount: updated.displayAmount,
+          displayCurrency: updated.displayCurrency,
+          expiresAt: updated.expiresAt,
+        },
+      });
+    } catch (err) {
+      if (err instanceof KhqrApiError) {
+        res.status(err.status >= 400 && err.status < 600 ? err.status : 502).json({
+          error: err.message,
+          code: err.code,
+          retryAfterSeconds: err.retryAfterSeconds,
+        });
+        return;
+      }
+      res.status(500).json({ error: 'Could not start KHQRPay checkout. Please try again.' });
+    }
+  });
+
+  app.get('/api/billing/orders/:id', async (req: Request, res: Response) => {
+    const user = await resolveAuthenticatedUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Please sign in to check order status.' });
+      return;
+    }
+    const orderId = String(req.params.id ?? '').trim();
+    const order = await paymentStore.getOrderById(orderId);
+    if (!order || order.userId !== user.id) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    const freshUser = await paymentStore.getUserById(user.id);
+    res.json({
+      order: {
+        id: order.id,
+        planId: order.planId,
+        status: order.status,
+        fulfilledAt: order.fulfilledAt,
+        expectedAmount: order.expectedAmount,
+        expectedCurrency: order.expectedCurrency,
+        displayAmount: order.displayAmount,
+        displayCurrency: order.displayCurrency,
+        conversionRate: order.conversionRate,
+        expiresAt: order.expiresAt,
+        latePayment: order.latePayment,
+      },
+      user: freshUser ? toPublicUser(freshUser) : toPublicUser(user),
+    });
   });
 
   app.post('/api/transcribe', async (req: Request, res: Response) => {
@@ -1643,6 +1935,9 @@ async function createApp() {
       Date.now() >= searchQuotaCooldownUntil;
     const hasUrlInPrompt = !simpleGreeting && /https?:\/\/\S+/i.test(lastUserText);
 
+    const authUser = await resolveAuthenticatedUser(req);
+    const isProUser = isProActive(authUser);
+
     const modelTier = resolveChatModelTier({
       text: lastUserText,
       mode,
@@ -1651,7 +1946,7 @@ async function createApp() {
       mathCoachMode,
       revealFullAnswer,
     });
-    let activeModel = modelTier === 'smart' ? MODEL_NAME : CHAT_MODEL_FAST;
+    let activeModel = isProUser || modelTier === 'smart' ? MODEL_NAME : CHAT_MODEL_FAST;
     const effectiveThinkingLevel = resolveThinkingLevel({
       text: lastUserText,
       mode,
@@ -1661,7 +1956,18 @@ async function createApp() {
       needsPhoneticPrecision,
       hasAttachment: hasValidAttachment,
     });
-    let activeThinkingLevel = effectiveThinkingLevel;
+    // Verified Pro subscribers & Admins unlock deeper reasoning on complex tasks
+    let activeThinkingLevel: 'minimal' | 'low' | 'medium' | 'high' =
+      isProUser &&
+      !simpleGreeting &&
+      (mode === 'deep' ||
+        specialty === 'security' ||
+        specialty === 'coding' ||
+        specialty === 'data' ||
+        hasValidAttachment ||
+        lastUserText.length >= 240)
+        ? 'high'
+        : effectiveThinkingLevel;
 
     const runStreamPass = async (opts: {
       usePreviousId: boolean;
@@ -1948,6 +2254,7 @@ async function createApp() {
           images: collectedImages,
           mode,
           specialty,
+          tier: isProUser ? 'pro' : 'free',
           useCanvas: false,
         });
         res.end();

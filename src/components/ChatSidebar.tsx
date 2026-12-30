@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Home, MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
+import { Crown, Home, LogIn, LogOut, MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
 import { formatShortDate, type ChatConversation } from '../types';
 import { filterConversations } from '../utils/chatStorage';
+import type { AuthenticatedUser } from './AuthModal';
+import { ProAvatar } from './ProAvatar';
 import { ZyroLogo } from './ZyroLogo';
 
 interface ChatSidebarProps {
@@ -9,11 +11,15 @@ interface ChatSidebarProps {
   activeId: string | null;
   isDesktopOpen: boolean;
   isMobileOpen: boolean;
+  user: AuthenticatedUser | null;
   onCloseMobile: () => void;
   onGoHome: () => void;
   onNewChat: () => void;
   onSelectChat: (id: string) => void;
   onDeleteChat: (id: string) => void;
+  onOpenAuth: () => void;
+  onOpenUpgrade: () => void;
+  onSignOut: () => void;
 }
 
 export function ChatSidebar({
@@ -21,11 +27,15 @@ export function ChatSidebar({
   activeId,
   isDesktopOpen,
   isMobileOpen,
+  user,
   onCloseMobile,
   onGoHome,
   onNewChat,
   onSelectChat,
   onDeleteChat,
+  onOpenAuth,
+  onOpenUpgrade,
+  onSignOut,
 }: ChatSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -193,6 +203,80 @@ export function ChatSidebar({
               );
             })}
           </ul>
+        )}
+      </div>
+
+      {/* Account & Pro footer */}
+      <div className="p-3 border-t border-[#E5E7EB] bg-white/75 space-y-2 shrink-0">
+        {user ? (
+          <div className="flex items-center gap-2.5">
+            <ProAvatar
+              email={user.email}
+              isPro={user.isPro}
+              isAdmin={user.isAdmin}
+              size="md"
+              useLogo={user.isPro}
+            />
+            <div className="flex-1 min-w-0">
+              <p className="text-[0.82rem] font-bold text-[#111827] truncate">{user.email}</p>
+              <p className="text-[0.7rem] text-[#4B5563] truncate">
+                {user.isAdmin
+                  ? 'Admin · Free Pro'
+                  : user.isPro
+                    ? 'Pro Active'
+                    : 'Free Plan'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onSignOut();
+                onCloseMobile();
+              }}
+              aria-label="Sign out"
+              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#6B7280] hover:text-[#DC2626] hover:bg-red-50 transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenAuth();
+                onCloseMobile();
+              }}
+              className="btn-liquid-glass h-9 px-3 text-[0.8rem] inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Sign In</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onOpenUpgrade();
+                onCloseMobile();
+              }}
+              className="btn-liquid-glass-active h-9 px-3 text-[0.8rem] rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Pro</span>
+            </button>
+          </div>
+        )}
+        {user && !user.isPro && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenUpgrade();
+              onCloseMobile();
+            }}
+            className="btn-liquid-glass-active w-full h-9 px-3 text-[0.82rem] rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+          >
+            <Crown className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Upgrade to Pro</span>
+          </button>
         )}
       </div>
     </div>
