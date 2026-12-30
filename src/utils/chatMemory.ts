@@ -69,7 +69,8 @@ const DEEP_INTENT_REGEX =
 const IMAGE_INTENT_REGEX =
   /(រូបភាពពិត|ដាក់រូប(?:ភាព)?ពិត|បង្ហាញរូប(?:ភាព)?|រូបភាព|ដាក់រូប|មានរូប|រូបមើល|រូបគំរូ|ដ្យាក្រាម|photo|picture|image|diagram|visual)/i;
 
-export type ThinkingLevel = 'minimal' | 'low' | 'medium';
+export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+export type ChatModelTier = 'fast' | 'smart';
 
 export const LONG_PROMPT_CHAR_THRESHOLD = 1000;
 
@@ -84,10 +85,51 @@ export function isSimpleGreeting(text: string): boolean {
 }
 
 /**
- * Chooses the fastest thinking_level that still preserves high accuracy:
- * - 'minimal' for greetings, casual chat, and short fast prompts (near-instant TTFT)
- * - 'low' for everyday explanations, short code, writing, quizzes, and moderate data tasks
- * - 'medium' for 1000+ character prompts, Pro/deep mode, math coaching, complex code, and phonetics
+ * Dual-brain free-tier model router:
+ * - 'fast' (gemini-3.5-flash-lite): standalone greetings & short casual small-talk
+ * - 'smart' (gemini-helium): coding, security, math, diagrams, data, quizzes,
+ *   research, writing, attachments, deep mode, and longer analytical prompts
+ */
+export function resolveChatModelTier(opts: {
+  text: string;
+  mode: ResearchMode;
+  specialty: TaskSpecialty;
+  hasAttachment?: boolean;
+  mathCoachMode?: boolean;
+  revealFullAnswer?: boolean;
+}): ChatModelTier {
+  const clean = (opts.text ?? '').trim();
+  if (isSimpleGreeting(clean) && !opts.hasAttachment) return 'fast';
+  if (
+    opts.hasAttachment ||
+    opts.mode === 'deep' ||
+    opts.mathCoachMode ||
+    opts.revealFullAnswer ||
+    opts.specialty === 'coding' ||
+    opts.specialty === 'security' ||
+    opts.specialty === 'diagram' ||
+    opts.specialty === 'data' ||
+    opts.specialty === 'study' ||
+    opts.specialty === 'research' ||
+    opts.specialty === 'quiz' ||
+    opts.specialty === 'essay' ||
+    clean.length >= 180
+  ) {
+    return 'smart';
+  }
+  if (opts.specialty === 'casual' && opts.mode === 'fast') {
+    return 'fast';
+  }
+  return 'smart';
+}
+
+/**
+ * Chooses the optimal thinking_level balancing instant speed on greetings with
+ * flagship accuracy on coding, security auditing, math, and deep reasoning:
+ * - 'minimal' for greetings and short casual chat
+ * - 'low' for quick general answers and short writing/translations
+ * - 'medium' for standard coding, diagrams, data, quizzes, and moderate prompts
+ * - 'high' for complex/debugging code, security audits, deep math, and deep mode
  */
 export function resolveThinkingLevel(opts: {
   text: string;
@@ -96,41 +138,51 @@ export function resolveThinkingLevel(opts: {
   mathCoachMode?: boolean;
   revealFullAnswer?: boolean;
   needsPhoneticPrecision?: boolean;
+  hasAttachment?: boolean;
 }): ThinkingLevel {
   const clean = (opts.text ?? '').trim();
   const len = clean.length;
 
-  if (isSimpleGreeting(clean)) return 'minimal';
+  if (isSimpleGreeting(clean) && !opts.hasAttachment) return 'minimal';
+
+  if (opts.specialty === 'security') {
+    return len >= LONG_PROMPT_CHAR_THRESHOLD || (opts.mode === 'deep' && opts.hasAttachment)
+      ? 'high'
+      : 'medium';
+  }
+
+  if (opts.specialty === 'coding') {
+    if (
+      len >= LONG_PROMPT_CHAR_THRESHOLD ||
+      (opts.mode === 'deep' && COMPLEX_CODE_REGEX.test(clean))
+    ) {
+      return 'high';
+    }
+    return opts.mode === 'deep' || len >= 240 || opts.hasAttachment ? 'medium' : 'low';
+  }
 
   if (
     len >= LONG_PROMPT_CHAR_THRESHOLD ||
     opts.mathCoachMode ||
     opts.revealFullAnswer
   ) {
-    return 'medium';
+    return opts.mode === 'deep' && len >= LONG_PROMPT_CHAR_THRESHOLD ? 'high' : 'medium';
   }
 
-  if (opts.specialty === 'casual' && opts.mode === 'fast') {
+  if (opts.specialty === 'casual' && opts.mode === 'fast' && !opts.hasAttachment) {
     return 'minimal';
   }
 
   if (opts.specialty === 'translate') {
-    return opts.needsPhoneticPrecision || len >= 280 ? 'medium' : 'minimal';
+    return opts.needsPhoneticPrecision || len >= 280 ? 'medium' : 'low';
   }
 
-  if (opts.specialty === 'security' || opts.specialty === 'diagram') {
+  if (opts.specialty === 'diagram') {
     return 'medium';
   }
 
-  if (opts.specialty === 'coding') {
-    if (len >= 600 || COMPLEX_CODE_REGEX.test(clean)) return 'medium';
-    return 'low';
-  }
-
   if (opts.mode === 'deep') {
-    return len >= 250 || opts.specialty === 'research' || opts.specialty === 'data'
-      ? 'medium'
-      : 'low';
+    return 'medium';
   }
 
   if (
@@ -138,12 +190,12 @@ export function resolveThinkingLevel(opts: {
     opts.specialty === 'quiz' ||
     opts.specialty === 'data' ||
     opts.specialty === 'study' ||
-    len >= 320
+    len >= 280
   ) {
     return 'low';
   }
 
-  return 'minimal';
+  return 'low';
 }
 
 /**

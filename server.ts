@@ -17,6 +17,7 @@ import {
   filterSafeImageResults,
   isLogoDesignPrompt,
   isSimpleGreeting,
+  resolveChatModelTier,
   resolveEffectiveRequestMode,
   resolveThinkingLevel,
   shouldDrawPaperDiagram,
@@ -54,6 +55,7 @@ import {
   buildRightTriangleInfographicSvg,
   parseRightTriangleSpec,
 } from './src/utils/geometryMath.ts';
+import { verifyMarkdownCodeBlocks } from './src/utils/codeVerify.ts';
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
@@ -721,7 +723,7 @@ Keep it concise (under 100 words).\n\nRequest: ${clean.slice(0, 650)}`,
 
   try {
     const svgRes = await ai.interactions.create({
-      model: CHAT_MODEL_FAST,
+      model: MODEL_NAME,
       input: `You are an advanced educational diagram and scientific illustration AI.
 Priority: MATHEMATICAL & SCIENTIFIC ACCURACY FIRST, visual beauty second!
 Create ONE crisp, high-resolution SVG educational infographic (viewBox="0 0 1024 768") for this specification:
@@ -798,7 +800,7 @@ async function generateVectorLogo(userPrompt: string): Promise<{
 
   try {
     const svgRes = await ai.interactions.create({
-      model: CHAT_MODEL_FAST,
+      model: MODEL_NAME,
       input: `You are an elite minimalist brand logo designer (Pentagram / Swiss vector studio quality). Design ONE clean, razor-sharp, original company logo presentation as SVG (viewBox="0 0 1024 768") strictly matching this design brief:\n"${logoBrief}"\n\nStrict quality & anti-hallucination rules:\n- Depict ONLY the exact geometric symbols described in the brief (for example, modern concrete/construction = bold isometric concrete monolith blocks, architectural beams, structural hexagon/cube, clean diagonal slice, subtle chamfered edges; coffee = minimalist bean/cup/steam curve; tech = crisp geometric circuit/monogram).\n- ZERO random animals, ZERO goats, ZERO faces, ZERO cartoons, ZERO clipart, ZERO watermarks!\n- Presentation layout: clean studio backdrop (#F8FAFC with a subtle centered soft rounded emblem tile or clean open white studio card), main geometric logo mark perfectly centered around (512, 355) occupying ~280-340px width/height with crisp mathematical symmetry and balanced negative space.\n- Use refined multi-stop <linearGradient> fills in <defs>, clean crisp shadows/depth planes, harmonious 2-3 color palette.\n- Only include text wordmark below the mark if the brief explicitly gave a brand name (clean bold sans-serif geometric uppercase letters, well-spaced, centered at y="610"). Otherwise keep it a pure iconic brand mark with zero gibberish text!\n- Security: NO <script>, NO <foreignObject>, NO external URLs, NO event handlers.\n- Return ONLY raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
       generation_config: { thinking_level: 'medium' },
       store: false,
@@ -896,7 +898,7 @@ async function generateFreeImage(userPrompt: string): Promise<{
   // Tier 2: Always-available 100% free AI bespoke vector artwork (sanitized SVG -> safe data URI)
   try {
     const svgRes = await ai.interactions.create({
-      model: CHAT_MODEL_FAST,
+      model: MODEL_NAME,
       input: `You are an elite digital illustrator. Create a clean, crisp, richly layered SVG illustration (viewBox="0 0 1024 768") depicting EXACTLY this subject:\n"${enhancedPrompt}"\n\nRequirements:\n- Stay strictly faithful to the requested subject (NEVER draw random animals or unrelated objects).\n- Rich color palette, multi-stop <linearGradient> and <radialGradient> lighting in <defs>, soft atmospheric depth.\n- Smooth organic Bézier curves and balanced composition. Do NOT use external URLs, <script>, <foreignObject>, event handlers, or cluttered text.\n- Return ONLY the raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
       generation_config: { thinking_level: 'medium' },
       store: false,
@@ -984,14 +986,20 @@ Deliver thorough, high-rigor help beyond a surface reply:
 - If the user pastes draft text to edit/polish: fix grammar, clarity, flow, and tone; present the **Polished Version** first, then briefly list key improvements made.
 - Match the exact language of the prompt. Do NOT cite unrelated web sources.`
       : specialty === 'coding'
-        ? `\n\nSpecialty: **Code Mode** (Senior Software Engineer):
-- Deliver clean, complete, runnable code in properly labeled fenced blocks (e.g., \`\`\`python, \`\`\`typescript, \`\`\`sql) — no vague pseudocode unless asked.
-- Handle edge cases cleanly, avoid insecure patterns, and include helpful concise comments.
+        ? `\n\nSpecialty: **Code Mode** (Principal Software Engineer — ZERO Syntax Errors!):
+- Deliver clean, complete, runnable code in properly labeled fenced blocks (e.g., \`\`\`python, \`\`\`typescript, \`\`\`javascript, \`\`\`sql) — no vague pseudocode or incomplete placeholders unless asked.
+- **MANDATORY PRE-OUTPUT COMPILER CHECK** (verify silently before outputting every code block):
+  - Check every single dot (\`.\`, NEVER double dot like \`..toFixed\`), bracket \`{} () []\`, quote, template literal \`\${...}\`, semicolon, comma, and operator.
+  - Verify every variable, function, parameter, and import exists and is spelled identically (e.g., \`return res.status(400)\`, NEVER \`return.status(400)\`).
+  - Never put HTML entities like \`&sup2;\` or \`&lt;\` inside JavaScript/TypeScript expressions outside explicit HTML strings — use Unicode \`²\` or clean HTML templates inside quoted strings only.
+  - In Python, use \`==\`, \`!=\`, \`and\`, \`or\` (NEVER \`===\`, \`&&\`, \`||\`) and check indentation strictly.
+  - In JSON, double-quote every key/string and leave ZERO trailing commas.
+  - Guard edge cases (null/undefined, empty inputs, division by zero, NaN, invalid types, async/await errors) and avoid insecure patterns.
 - Follow the code with:
   1. Brief explanation of how it works (in the user's language)
   2. Time/space complexity when relevant
   3. Sample test cases or usage example
-- If debugging user code, clearly identify the root cause first, then show the fixed code.`
+- If debugging user code, clearly identify the root cause first, then show the fixed verified code.`
         : specialty === 'quiz'
           ? `\n\nSpecialty: **Quiz & Flashcards Generator**:
 - Write a brief 1-2 sentence encouraging intro in the user's language.
@@ -1635,6 +1643,15 @@ async function createApp() {
       Date.now() >= searchQuotaCooldownUntil;
     const hasUrlInPrompt = !simpleGreeting && /https?:\/\/\S+/i.test(lastUserText);
 
+    const modelTier = resolveChatModelTier({
+      text: lastUserText,
+      mode,
+      specialty,
+      hasAttachment: hasValidAttachment,
+      mathCoachMode,
+      revealFullAnswer,
+    });
+    let activeModel = modelTier === 'smart' ? MODEL_NAME : CHAT_MODEL_FAST;
     const effectiveThinkingLevel = resolveThinkingLevel({
       text: lastUserText,
       mode,
@@ -1642,11 +1659,15 @@ async function createApp() {
       mathCoachMode,
       revealFullAnswer,
       needsPhoneticPrecision,
+      hasAttachment: hasValidAttachment,
     });
+    let activeThinkingLevel = effectiveThinkingLevel;
 
     const runStreamPass = async (opts: {
       usePreviousId: boolean;
       useTools: boolean;
+      model: string;
+      thinkingLevel: string;
     }): Promise<{ fullText: string; interactionId: string; rawSources: Array<{ url?: string; title?: string }> }> => {
       const tools: Array<{ type: 'google_search' | 'url_context' }> = [];
       if (opts.useTools) {
@@ -1655,13 +1676,13 @@ async function createApp() {
       }
 
       const createPromise = ai.interactions.create({
-        model: CHAT_MODEL_FAST,
+        model: opts.model,
         input: buildInput(!opts.usePreviousId) as never,
         previous_interaction_id: opts.usePreviousId ? previousInteractionId : undefined,
         system_instruction: systemInstruction,
         ...(tools.length > 0 ? { tools } : {}),
         generation_config: {
-          thinking_level: effectiveThinkingLevel,
+          thinking_level: opts.thinkingLevel as 'minimal' | 'low' | 'medium' | 'high',
         },
         stream: true,
         store: false,
@@ -1796,9 +1817,15 @@ async function createApp() {
       }
 
       let transientRetries = 0;
-      for (let attempt = 0; attempt < 4; attempt += 1) {
+      let usedModelFallback = false;
+      for (let attempt = 0; attempt < 5; attempt += 1) {
         try {
-          result = await runStreamPass({ usePreviousId: usePrev, useTools });
+          result = await runStreamPass({
+            usePreviousId: usePrev,
+            useTools,
+            model: activeModel,
+            thinkingLevel: activeThinkingLevel,
+          });
           break;
         } catch (passErr) {
           const msg = passErr instanceof Error ? passErr.message : String(passErr);
@@ -1807,6 +1834,13 @@ async function createApp() {
             useTools &&
             (msg === 'SEARCH_TIMEOUT' ||
               /\b429\b/.test(msg) ||
+              msg.includes('RESOURCE_EXHAUSTED') ||
+              msg.includes('quota'));
+          const isModelQuota =
+            !useTools &&
+            !usedModelFallback &&
+            activeModel === MODEL_NAME &&
+            (/\b429\b/.test(msg) ||
               msg.includes('RESOURCE_EXHAUSTED') ||
               msg.includes('quota'));
           const isTransient =
@@ -1831,6 +1865,12 @@ async function createApp() {
             }
             continue;
           }
+          if (isModelQuota) {
+            usedModelFallback = true;
+            activeModel = CHAT_MODEL_FAST;
+            if (activeThinkingLevel === 'high') activeThinkingLevel = 'medium';
+            continue;
+          }
           if (isTransient && transientRetries < 1 && !closed) {
             transientRetries += 1;
             await new Promise((resolve) => setTimeout(resolve, 800));
@@ -1849,10 +1889,58 @@ async function createApp() {
           ...collectedPublicSources,
           ...result.rawSources,
         ]);
-        const finalCleanContent = stripUnwantedEmojis(
+        let finalCleanContent = stripUnwantedEmojis(
           sanitizeOutput(result.fullText.trim()),
           allowPraiseEmoji
         );
+
+        // Automatic code syntax verification & one-pass self-repair for coding / security responses
+        if (
+          (specialty === 'coding' || specialty === 'security') &&
+          finalCleanContent.includes('```')
+        ) {
+          const check = verifyMarkdownCodeBlocks(finalCleanContent);
+          if (!check.ok && check.issues.length > 0 && !closed) {
+            writeSseEvent(res, 'trace', {
+              id: `code-verify-${Date.now()}`,
+              kind: 'verify',
+              label: 'Self-checking & fixing code syntax',
+              detail: check.issues.map((i) => i.message).slice(0, 2).join(' · '),
+            });
+            try {
+              const issueList = check.issues
+                .map(
+                  (i, idx) =>
+                    `${idx + 1}. Block #${i.blockIndex + 1} (${i.language || 'code'}): ${i.message}${
+                      i.snippet ? ` [near: ${i.snippet}]` : ''
+                    }`
+                )
+                .join('\n');
+              const repairRes = await ai.interactions.create({
+                model: activeModel,
+                input: `Our automated syntax verifier caught these code error(s) in your draft answer:\n${issueList}\n\nFix ALL syntax errors cleanly inside the draft answer below while keeping the EXACT same language, explanation, formatting, and structure. Return ONLY the corrected complete answer (no extra commentary about the verifier).\n\n--- DRAFT ANSWER ---\n${finalCleanContent}`,
+                system_instruction:
+                  'You are a principal software engineer performing a final compiler-grade code review. Fix every syntax error, double-dot, missing object (like return res.status), mismatched bracket, invalid JSON, or wrong operator while preserving 100% of the intended logic and the user language.',
+                generation_config: { thinking_level: 'medium' },
+                store: false,
+              });
+              const repairedRaw = (repairRes.output_text ?? '').trim();
+              if (repairedRaw.length > 40) {
+                const repairedClean = stripUnwantedEmojis(
+                  sanitizeOutput(repairedRaw),
+                  allowPraiseEmoji
+                );
+                const recheck = verifyMarkdownCodeBlocks(repairedClean);
+                if (recheck.issues.length < check.issues.length) {
+                  finalCleanContent = repairedClean;
+                }
+              }
+            } catch {
+              // Keep original draft cleanly if repair call fails
+            }
+          }
+        }
+
         writeSseEvent(res, 'done', {
           content: finalCleanContent,
           interactionId: result.interactionId || undefined,

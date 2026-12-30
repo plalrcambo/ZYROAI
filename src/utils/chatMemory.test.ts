@@ -8,6 +8,7 @@ import {
   isLogoDesignPrompt,
   isSimpleGreeting,
   resolveEffectiveRequestMode,
+  resolveChatModelTier,
   resolveThinkingLevel,
   shouldDrawPaperDiagram,
   shouldEnableWebSearch,
@@ -208,7 +209,11 @@ test('isSimpleGreeting detects Khmer variants and multilingual greetings without
   assert.equal(isSimpleGreeting('Hello, write a Python script for sorting'), false);
 });
 
-test('resolveThinkingLevel keeps greetings minimal, short tasks low, and 1000+ char or deep tasks medium', () => {
+test('resolveThinkingLevel and resolveChatModelTier keep greetings fast and upgrade coding/security/deep tasks', () => {
+  assert.equal(
+    resolveChatModelTier({ text: 'សួរស្តី', mode: 'fast', specialty: 'casual' }),
+    'fast'
+  );
   assert.equal(
     resolveThinkingLevel({ text: 'សួរស្តី', mode: 'fast', specialty: 'casual' }),
     'minimal'
@@ -218,16 +223,24 @@ test('resolveThinkingLevel keeps greetings minimal, short tasks low, and 1000+ c
     'minimal'
   );
   assert.equal(
-    resolveThinkingLevel({ text: 'Write a JS reverse string helper', mode: 'deep', specialty: 'coding' }),
+    resolveChatModelTier({ text: 'Write a JS reverse string helper', mode: 'fast', specialty: 'coding' }),
+    'smart'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'Write a JS reverse string helper', mode: 'fast', specialty: 'coding' }),
     'low'
   );
   assert.equal(
-    resolveThinkingLevel({ text: 'Debug this async race condition in Node', mode: 'deep', specialty: 'coding' }),
+    resolveThinkingLevel({ text: 'Write a JS reverse string helper', mode: 'deep', specialty: 'coding' }),
     'medium'
   );
   assert.equal(
+    resolveThinkingLevel({ text: 'Debug this async race condition in Node', mode: 'deep', specialty: 'coding' }),
+    'high'
+  );
+  assert.equal(
     resolveThinkingLevel({ text: 'a'.repeat(1100), mode: 'deep', specialty: 'casual' }),
-    'medium'
+    'high'
   );
   assert.equal(
     resolveThinkingLevel({ text: 'Solve x^2 - 5x + 6 = 0', mode: 'fast', specialty: 'study', mathCoachMode: true }),
@@ -251,8 +264,16 @@ test('security mode and defensive intent route to Security Shield brain', () => 
   );
   assert.equal(shouldEnableWebSearch('Check my website security', 'deep'), false);
   assert.equal(
+    resolveChatModelTier({ text: 'Review auth middleware', mode: 'deep', specialty: 'security' }),
+    'smart'
+  );
+  assert.equal(
     resolveThinkingLevel({ text: 'Review auth middleware', mode: 'deep', specialty: 'security' }),
     'medium'
+  );
+  assert.equal(
+    resolveThinkingLevel({ text: 'a'.repeat(1100), mode: 'deep', specialty: 'security' }),
+    'high'
   );
 });
 
