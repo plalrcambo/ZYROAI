@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Crown, Home, LogIn, LogOut, MessageSquare, Plus, Search, Trash2, X } from 'lucide-react';
+import { Home, MessageSquare, Plus, Search, Settings, Trash2, X } from 'lucide-react';
 import { formatShortDate, type ChatConversation } from '../types';
 import { filterConversations } from '../utils/chatStorage';
 import type { AuthenticatedUser } from './AuthModal';
@@ -17,9 +17,7 @@ interface ChatSidebarProps {
   onNewChat: () => void;
   onSelectChat: (id: string) => void;
   onDeleteChat: (id: string) => void;
-  onOpenAuth: () => void;
-  onOpenUpgrade: () => void;
-  onSignOut: () => void;
+  onOpenSettings: () => void;
 }
 
 export function ChatSidebar({
@@ -33,9 +31,7 @@ export function ChatSidebar({
   onNewChat,
   onSelectChat,
   onDeleteChat,
-  onOpenAuth,
-  onOpenUpgrade,
-  onSignOut,
+  onOpenSettings,
 }: ChatSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -206,10 +202,18 @@ export function ChatSidebar({
         )}
       </div>
 
-      {/* Account & Pro footer */}
-      <div className="p-3 border-t border-[#E5E7EB] bg-white/75 space-y-2 shrink-0">
-        {user ? (
-          <div className="flex items-center gap-2.5">
+      {/* Unified Settings & Account footer */}
+      <div className="p-3 border-t border-[#E5E7EB] bg-white/80 shrink-0">
+        <button
+          type="button"
+          onClick={() => {
+            onOpenSettings();
+            onCloseMobile();
+          }}
+          aria-label="Open settings menu"
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-2xl hover:bg-[#F3F4F6] transition-colors cursor-pointer text-left"
+        >
+          {user ? (
             <ProAvatar
               email={user.email}
               isPro={user.isPro}
@@ -217,67 +221,27 @@ export function ChatSidebar({
               size="md"
               useLogo={user.isPro}
             />
-            <div className="flex-1 min-w-0">
-              <p className="text-[0.82rem] font-bold text-[#111827] truncate">{user.email}</p>
-              <p className="text-[0.7rem] text-[#4B5563] truncate">
-                {user.isAdmin
+          ) : (
+            <span className="w-10 h-10 rounded-full bg-[#F3F4F6] border border-[#E5E7EB] inline-flex items-center justify-center shrink-0 text-[#374151]">
+              <Settings className="w-4 h-4" aria-hidden="true" />
+            </span>
+          )}
+          <div className="flex-1 min-w-0">
+            <p className="text-[0.84rem] font-bold text-[#111827] truncate">
+              {user ? user.email.split('@')[0] : 'Settings'}
+            </p>
+            <p className="text-[0.72rem] text-[#6B7280] truncate">
+              {user
+                ? user.isAdmin
                   ? 'Admin · Free Pro'
                   : user.isPro
                     ? 'Pro Active'
-                    : 'Free Plan'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onSignOut();
-                onCloseMobile();
-              }}
-              aria-label="Sign out"
-              className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#6B7280] hover:text-[#DC2626] hover:bg-red-50 transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-4 h-4" aria-hidden="true" />
-            </button>
+                    : 'Free · Upgrade'
+                : 'Account, Pro & font'}
+            </p>
           </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                onOpenAuth();
-                onCloseMobile();
-              }}
-              className="btn-liquid-glass h-9 px-3 text-[0.8rem] inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Sign In</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onOpenUpgrade();
-                onCloseMobile();
-              }}
-              className="btn-liquid-glass-active h-9 px-3 text-[0.8rem] rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-            >
-              <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Pro</span>
-            </button>
-          </div>
-        )}
-        {user && !user.isPro && (
-          <button
-            type="button"
-            onClick={() => {
-              onOpenUpgrade();
-              onCloseMobile();
-            }}
-            className="btn-liquid-glass-active w-full h-9 px-3 text-[0.82rem] rounded-full inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-          >
-            <Crown className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Upgrade to Pro</span>
-          </button>
-        )}
+          <Settings className="w-4 h-4 text-[#6B7280] shrink-0" aria-hidden="true" />
+        </button>
       </div>
     </div>
   );

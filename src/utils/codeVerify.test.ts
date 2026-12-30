@@ -57,3 +57,42 @@ test('verifyMarkdownCodeBlocks catches unbalanced brackets, invalid JSON, and Py
   const goodPy = '```python\ndef add(a, b):\n    # check a === b inside comment\n    return a + b\n```';
   assert.equal(verifyMarkdownCodeBlocks(goodPy).ok, true);
 });
+
+test('verifyMarkdownCodeBlocks catches HTML, SVG, CSS, and JS runtime typos', () => {
+  const badAssign = '```javascript\nconst total = ;\n```';
+  assert.equal(verifyMarkdownCodeBlocks(badAssign).ok, false);
+
+  const badConsole = '```javascript\nconsole.lag("hi");\n```';
+  assert.equal(verifyMarkdownCodeBlocks(badConsole).ok, false);
+
+  const badDom = '```javascript\nconst el = document.getElementByID("app");\n```';
+  assert.equal(verifyMarkdownCodeBlocks(badDom).ok, false);
+
+  const badListener = '```javascript\nbtn.addEventListner("click", fn);\n```';
+  assert.equal(verifyMarkdownCodeBlocks(badListener).ok, false);
+
+  const badHtml = '```html\n<!DOCTYPE html><html><body><div>hi</body>\n```';
+  const htmlRes = verifyMarkdownCodeBlocks(badHtml);
+  assert.equal(htmlRes.ok, false);
+  assert.ok(htmlRes.issues.some((i) => i.message.includes('</html>')));
+  assert.ok(htmlRes.issues.some((i) => i.message.includes('<div>')));
+
+  const badInlineScript = '```html\n<html><body><script>const x = ;</script></body></html>\n```';
+  assert.equal(verifyMarkdownCodeBlocks(badInlineScript).ok, false);
+
+  const goodHtml = '```html\n<!DOCTYPE html><html><head><style>.a { color: red; }</style></head><body><div>ok</div><script>const x = 1; console.log(x);</script></body></html>\n```';
+  assert.equal(verifyMarkdownCodeBlocks(goodHtml).ok, true);
+
+  const badSvg = '```svg\n<svg xmlns="http://www.w3.org/2000/svg"><g><rect /></svg>\n```';
+  const svgRes = verifyMarkdownCodeBlocks(badSvg);
+  assert.equal(svgRes.ok, false);
+  assert.ok(svgRes.issues.some((i) => i.message.includes('viewBox')));
+  assert.ok(svgRes.issues.some((i) => i.message.includes('<g>')));
+
+  const badCss = '```css\n.card { color: #111;\n```';
+  assert.equal(verifyMarkdownCodeBlocks(badCss).ok, false);
+
+  const goodCss = '```css\n.card { color: #111; } /* { ignored } */\n```';
+  assert.equal(verifyMarkdownCodeBlocks(goodCss).ok, true);
+});
+

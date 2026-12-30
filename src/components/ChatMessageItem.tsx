@@ -22,7 +22,12 @@ import {
 } from 'lucide-react';
 import type { ChatMessage, LessonImage } from '../types';
 import { stripThaiCharacters } from '../utils/canvasHelper';
-import { classifyTaskSpecialty } from '../utils/chatMemory';
+import { classifyTaskSpecialty, isDocumentTaskPrompt } from '../utils/chatMemory';
+import {
+  buildExportableDocument,
+  buildPrintableHtmlDocument,
+  isExportableDocumentReply,
+} from '../utils/documentExport';
 import { stripUnwantedEmojis } from '../utils/textQuality';
 import {
   buildDefaultFollowUpBranches,
@@ -60,6 +65,41 @@ export function ChatMessageItem({
   const [editDraft, setEditDraft] = useState(message.content);
   const [showTrace, setShowTrace] = useState(false);
   const [activeImage, setActiveImage] = useState<LessonImage | null>(null);
+  const [showDocEdit, setShowDocEdit] = useState(false);
+  const [docEditInstruction, setDocEditInstruction] = useState('');
+
+  const triggerTextDownload = (content: string, filename: string, mimeType: string) => {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  const handleDownloadDocument = (format: 'md' | 'txt' | 'html') => {
+    const doc = buildExportableDocument(message.content);
+    if (format === 'md') {
+      triggerTextDownload(doc.markdown, `${doc.filenameBase}.md`, 'text/markdown;charset=utf-8');
+    } else if (format === 'txt') {
+      triggerTextDownload(doc.markdown, `${doc.filenameBase}.txt`, 'text/plain;charset=utf-8');
+    } else {
+      const htmlContent = doc.rawHtmlBlock ?? buildPrintableHtmlDocument(doc.title, doc.markdown);
+      triggerTextDownload(htmlContent, `${doc.filenameBase}.html`, 'text/html;charset=utf-8');
+    }
+  };
+
+  const handleDocEditSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const note = docEditInstruction.trim();
+    if (!note) return;
+    setShowDocEdit(false);
+    setDocEditInstruction('');
+    onQuickFollowUp(`Please edit and improve the document/code above with these changes:\n${note}`);
+  };
 
   const handleCopy = async () => {
     try {
@@ -218,6 +258,9 @@ export function ChatMessageItem({
     message.assistantMode === 'security';
   const isMathCoach = !isFocusedSkill && isMathHomeworkPrompt(prevUserText);
   const replyFinished = Boolean(message.content) && !(isStreaming && isLastAssistant) && !message.error;
+  const isDocExportable =
+    replyFinished &&
+    isExportableDocumentReply(displayContent, isDocumentTaskPrompt(prevUserText));
   const showStructuredSummary =
     replyFinished &&
     (Boolean(parsedTutor.summaryText) ||
@@ -673,49 +716,115 @@ export function ChatMessageItem({
 
         {/* Tactile action buttons below completed reply */}
         {message.content && !(isStreaming && isLastAssistant) && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              {copied ? (
-                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-              ) : (
-                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-              )}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-
-            {isLastAssistant && (
-              <>
-                <button
-                  type="button"
-                  onClick={onRegenerate}
-                  className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Regenerate</span>
-                </button>
-                {!showStructuredSummary && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onQuickFollowUp('Please summarize the answer above more concisely.')}
-                      className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] cursor-pointer"
-                    >
-                      Shorter
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onQuickFollowUp('Please explain the answer above in more detail with examples.')}
-                      className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] cursor-pointer"
-                    >
-                      More detail
-                    </button>
-                  </>
+          <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopy}
+                className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {copied ? (
+                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
                 )}
-              </>
+                <span>{copied ? 'Copied' : 'Copy'}</span>
+              </button>
+
+              {isDocExportable && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadDocument('html')}
+                    title="Download printable HTML (open and Print → Save as PDF)"
+                    className="btn-liquid-glass px-3 py-1.5 text-[0.75rem] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>HTML / PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadDocument('md')}
+                    className="btn-liquid-glass px-3 py-1.5 text-[0.75rem] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>.md</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadDocument('txt')}
+                    className="btn-liquid-glass px-3 py-1.5 text-[0.75rem] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>.txt</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDocEdit((prev) => !prev)}
+                    className="btn-liquid-glass px-3 py-1.5 text-[0.75rem] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Edit doc</span>
+                  </button>
+                </>
+              )}
+
+              {isLastAssistant && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onRegenerate}
+                    className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Regenerate</span>
+                  </button>
+                  {!showStructuredSummary && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onQuickFollowUp('Please summarize the answer above more concisely.')}
+                        className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] cursor-pointer"
+                      >
+                        Shorter
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onQuickFollowUp('Please explain the answer above in more detail with examples.')}
+                        className="btn-liquid-glass px-3.5 py-1.5 text-[0.76rem] cursor-pointer"
+                      >
+                        More detail
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+
+            {showDocEdit && (
+              <form onSubmit={handleDocEditSubmit} className="flex flex-col sm:flex-row gap-2 max-w-xl">
+                <input
+                  type="text"
+                  value={docEditInstruction}
+                  onChange={(e) => setDocEditInstruction(e.target.value)}
+                  placeholder="Describe how to revise this document (e.g. shorten, add Khmer summary, fix section 2)..."
+                  className="flex-1 rounded-xl border-2 border-[#B6E786] bg-white px-3.5 py-2 text-[0.84rem] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#58CC02] focus:outline-none"
+                />
+                <div className="flex gap-1.5">
+                  <button
+                    type="submit"
+                    className="btn-hd-banana px-3.5 py-2 text-[0.78rem] rounded-xl cursor-pointer whitespace-nowrap"
+                  >
+                    Apply Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowDocEdit(false)}
+                    className="btn-liquid-glass px-3 py-2 text-[0.78rem] rounded-xl cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
           </div>
         )}

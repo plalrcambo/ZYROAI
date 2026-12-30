@@ -5,6 +5,7 @@ import {
   classifyTaskSpecialty,
   extractRememberedQuestions,
   filterSafeImageResults,
+  isDocumentTaskPrompt,
   isLogoDesignPrompt,
   isSimpleGreeting,
   resolveEffectiveRequestMode,
@@ -289,5 +290,18 @@ test('geometry drawing routes to paper diagram engine and logos route to Brand S
   assert.equal(shouldDrawPaperDiagram('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ', false), false);
   assert.equal(shouldGenerateFreeImage('បង្កើតរូបឡូហ្គោបេតុងសម័យមួយ', false), true);
   assert.equal(shouldFetchLessonImages('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ', false), false);
+});
+
+test('map drawing routes to paper diagram engine and document intent detects reports/edits', () => {
+  assert.equal(shouldDrawPaperDiagram('គូសផែនទីសាលារៀនឱ្យច្បាស់', false), true);
+  assert.equal(classifyTaskSpecialty('គូសផែនទីប្រព័ន្ធវេបសាយ', false), 'diagram');
+  assert.equal(shouldDrawPaperDiagram('Draw a clear roadmap for learning React', false), true);
+  assert.equal(shouldDrawPaperDiagram('Create a campus map with library and lab', false), true);
+  assert.equal(shouldDrawPaperDiagram('Design an architecture diagram for my API', false), true);
+  assert.equal(isDocumentTaskPrompt('ជួយបង្កើតឯកសាររបាយការណ៍ប្រចាំខែ'), true);
+  assert.equal(isDocumentTaskPrompt('កែសម្រួលឯកសារនេះឱ្យបានស្អាត'), true);
+  assert.equal(isDocumentTaskPrompt('Create a proposal document for our app'), true);
+  assert.equal(isDocumentTaskPrompt('Edit this report to be shorter'), true);
+  assert.equal(isDocumentTaskPrompt('សួរស្តីបង'), false);
 });
 

@@ -2,9 +2,9 @@
 @import "katex/dist/katex.min.css";
 
 @theme {
-  --font-sans: "Plus Jakarta Sans", "Inter", "Kantumruy Pro", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Inter", "Kantumruy Pro", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-sans: "Google Sans", "Noto Sans Khmer", "Kantumruy Pro", "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Google Sans", "Noto Sans Khmer", "Kantumruy Pro", "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Google Sans", "Noto Sans Khmer", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --color-canvas: #FFFFFF;
   --color-sidebar: #F6FCEF;
@@ -25,6 +25,16 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
+  }
+
+  html[data-khmer-font="kantumruy"] {
+    --font-sans: "Kantumruy Pro", "Google Sans", "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Kantumruy Pro", "Google Sans", "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  html[data-khmer-font="noto-khmer"] {
+    --font-sans: "Noto Sans Khmer", "Google Sans", "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+    --font-display: "Noto Sans Khmer", "Google Sans", "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   }
 
   body {
@@ -84,6 +94,49 @@
   background: #E5E7EB;
   border-color: #D1D5DB;
   color: #9CA3AF;
+}
+
+/* Vivid HD Banana-Leaf Green ("ពណ៌ត្រួយចេក") 3D payment & Pro CTA button */
+.btn-hd-banana {
+  background: linear-gradient(180deg, #C7F84E 0%, #96E21B 48%, #76C40A 100%);
+  color: #1A3A00;
+  border: 2px solid #5EA403;
+  box-shadow:
+    0 5px 0 #4B8502,
+    0 12px 24px -4px rgba(102, 179, 8, 0.42),
+    inset 0 2px 0 rgba(255, 255, 255, 0.72);
+  border-radius: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.btn-hd-banana:hover:not(:disabled) {
+  filter: brightness(1.05) saturate(1.06);
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 6.5px 0 #4B8502,
+    0 16px 30px -4px rgba(102, 179, 8, 0.52),
+    inset 0 2px 0 rgba(255, 255, 255, 0.85);
+}
+
+.btn-hd-banana:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow:
+    0 2px 0 #4B8502,
+    0 6px 14px -4px rgba(102, 179, 8, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.btn-hd-banana:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: 0 3px 0 #D1D5DB;
+  background: #E5E7EB;
+  border-color: #D1D5DB;
+  color: #6B7280;
 }
 
 /* Tactile 3D crisp white secondary buttons */

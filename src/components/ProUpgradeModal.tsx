@@ -264,7 +264,7 @@ export function ProUpgradeModal({
                     type="button"
                     disabled={loading}
                     onClick={handleCheckout}
-                    className="btn-hd-primary h-11 px-6 rounded-xl text-[0.92rem] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-55"
+                    className="btn-hd-banana h-12 px-7 text-[0.94rem] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-55"
                   >
                     <QrCode className="w-4 h-4" aria-hidden="true" />
                     <span>

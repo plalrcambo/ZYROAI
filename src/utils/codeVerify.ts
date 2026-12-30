@@ -20,6 +20,9 @@ export interface CodeVerifyResult {
 const JS_LIKE_LANGS = new Set(['js', 'javascript', 'jsx', 'mjs', 'cjs', 'ts', 'typescript', 'tsx', 'mts', 'cts']);
 const JSON_LANGS = new Set(['json']);
 const PY_LANGS = new Set(['py', 'python']);
+const HTML_LANGS = new Set(['html', 'htm']);
+const SVG_LANGS = new Set(['svg']);
+const CSS_LANGS = new Set(['css', 'scss', 'less']);
 
 export function extractFencedCodeBlocks(markdown: string): FencedCodeBlock[] {
   const blocks: FencedCodeBlock[] = [];
@@ -283,6 +286,48 @@ function checkJsLikeBlock(block: FencedCodeBlock): CodeIssue[] {
     });
   }
 
+  // Catch empty variable assignment like `const x = ;` or `let y = ;`
+  const emptyAssignMatch = stripped.match(/\b(?:const|let|var)\s+[A-Za-z_$][A-Za-z0-9_$]*\s*=\s*;/);
+  if (emptyAssignMatch) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: `Syntax error: missing value on the right-hand side of assignment "${emptyAssignMatch[0].trim()}".`,
+      snippet: emptyAssignMatch[0].trim(),
+    });
+  }
+
+  // Catch common DOM / console typos that break runtime immediately
+  const consoleTypoMatch = stripped.match(/\bconsole\.(lag|lgo|olg|eror|war)\s*\(/);
+  if (consoleTypoMatch) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: `Typo: "console.${consoleTypoMatch[1]}(" is not a valid method (did you mean "console.log", "console.error", or "console.warn"?).`,
+      snippet: consoleTypoMatch[0].trim(),
+    });
+  }
+
+  const domTypoMatch = stripped.match(/\bdocument\.(getElementByID|queryselector|getElementsByClassname)\s*\(/);
+  if (domTypoMatch) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: `Wrong DOM method casing: "document.${domTypoMatch[1]}(" (use getElementById / querySelector / getElementsByClassName).`,
+      snippet: domTypoMatch[0].trim(),
+    });
+  }
+
+  const eventTypoMatch = stripped.match(/\.addEventListner\s*\(/);
+  if (eventTypoMatch) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: 'Typo: ".addEventListner(" should be ".addEventListener(".',
+      snippet: eventTypoMatch[0].trim(),
+    });
+  }
+
   return issues;
 }
 
@@ -331,9 +376,152 @@ function checkPythonBlock(block: FencedCodeBlock): CodeIssue[] {
   return issues;
 }
 
+function stripHtmlComments(code: string): string {
+  return code.replace(/<!--[\s\S]*?-->/g, '');
+}
+
+function checkHtmlTagBalance(
+  cleaned: string,
+  tags: string[],
+  block: FencedCodeBlock
+): CodeIssue[] {
+  const issues: CodeIssue[] = [];
+  for (const tag of tags) {
+    const openRe = new RegExp(`<${tag}(?:\\s[^>]*)?>`, 'gi');
+    const closeRe = new RegExp(`</${tag}\\s*>`, 'gi');
+    const openMatches = cleaned.match(openRe) ?? [];
+    const selfClosingCount = openMatches.filter((m) => /\/>\s*$/.test(m)).length;
+    const opens = openMatches.length - selfClosingCount;
+    const closes = (cleaned.match(closeRe) ?? []).length;
+    if (opens > closes) {
+      issues.push({
+        blockIndex: block.index,
+        language: block.language,
+        message: `Unclosed <${tag}> tag in ${block.language.toUpperCase()} (${opens} opened, ${closes} closed).`,
+      });
+    } else if (closes > opens) {
+      issues.push({
+        blockIndex: block.index,
+        language: block.language,
+        message: `Unexpected closing </${tag}> tag in ${block.language.toUpperCase()} (${opens} opened, ${closes} closed).`,
+      });
+    }
+  }
+  return issues;
+}
+
+function checkHtmlBlock(block: FencedCodeBlock): CodeIssue[] {
+  const issues: CodeIssue[] = [];
+  const cleaned = stripHtmlComments(block.code);
+
+  // If this looks like a full HTML document, require closing </html>
+  if (/<html(?:\s|>)/i.test(cleaned) && !/<\/html\s*>/i.test(cleaned)) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: 'Full HTML document is missing closing </html> tag.',
+    });
+  }
+
+  issues.push(...checkHtmlTagBalance(cleaned, ['script', 'style', 'div', 'svg'], block));
+
+  // Verify inline <script> blocks for basic JS syntax bugs
+  const scriptRegex = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = scriptRegex.exec(cleaned)) !== null) {
+    const innerScript = (match[1] ?? '').trim();
+    if (!innerScript) continue;
+    const scriptIssues = checkJsLikeBlock({
+      index: block.index,
+      language: 'javascript',
+      code: innerScript,
+    });
+    for (const si of scriptIssues) {
+      issues.push({
+        ...si,
+        language: block.language,
+        message: `Inline <script> error: ${si.message}`,
+      });
+    }
+  }
+
+  // Verify inline <style> blocks for balanced CSS braces
+  const styleRegex = /<style[^>]*>([\s\S]*?)<\/style>/gi;
+  while ((match = styleRegex.exec(cleaned)) !== null) {
+    const innerCss = (match[1] ?? '').trim();
+    if (!innerCss) continue;
+    const cssIssues = checkCssBlock({
+      index: block.index,
+      language: 'css',
+      code: innerCss,
+    });
+    for (const ci of cssIssues) {
+      issues.push({
+        ...ci,
+        language: block.language,
+        message: `Inline <style> error: ${ci.message}`,
+      });
+    }
+  }
+
+  return issues;
+}
+
+function checkSvgBlock(block: FencedCodeBlock): CodeIssue[] {
+  const issues: CodeIssue[] = [];
+  const cleaned = stripHtmlComments(block.code);
+
+  if (/<svg(?:\s|>)/i.test(cleaned) && !/viewBox\s*=/i.test(cleaned)) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: 'SVG element is missing a viewBox attribute for crisp responsive scaling.',
+    });
+  }
+
+  issues.push(...checkHtmlTagBalance(cleaned, ['svg', 'g', 'defs'], block));
+  return issues;
+}
+
+function stripCssCommentsAndStrings(code: string): string {
+  return code
+    .replace(/\/\*[\s\S]*?\*\//g, ' ')
+    .replace(/"(?:\\.|[^"\\])*"/g, '""')
+    .replace(/'(?:\\.|[^'\\])*'/g, "''");
+}
+
+function checkCssBlock(block: FencedCodeBlock): CodeIssue[] {
+  const issues: CodeIssue[] = [];
+  const stripped = stripCssCommentsAndStrings(block.code);
+  let depth = 0;
+  for (let i = 0; i < stripped.length; i++) {
+    const ch = stripped[i];
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth < 0) {
+        issues.push({
+          blockIndex: block.index,
+          language: block.language,
+          message: 'Unexpected closing "}" in CSS with no matching "{".',
+        });
+        return issues;
+      }
+    }
+  }
+  if (depth > 0) {
+    issues.push({
+      blockIndex: block.index,
+      language: block.language,
+      message: `Unclosed "{" in CSS (${depth} unclosed block${depth > 1 ? 's' : ''}).`,
+    });
+  }
+  return issues;
+}
+
 /**
  * Checks fenced code blocks inside a markdown response for real, machine-detectable
- * syntax bugs so the server can automatically run a single targeted self-repair pass.
+ * syntax bugs so the server can automatically run targeted self-repair passes.
  */
 export function verifyMarkdownCodeBlocks(markdown: string): CodeVerifyResult {
   const blocks = extractFencedCodeBlocks(markdown);
@@ -346,6 +534,12 @@ export function verifyMarkdownCodeBlocks(markdown: string): CodeVerifyResult {
       issues.push(...checkJsonBlock(block));
     } else if (PY_LANGS.has(block.language)) {
       issues.push(...checkPythonBlock(block));
+    } else if (HTML_LANGS.has(block.language)) {
+      issues.push(...checkHtmlBlock(block));
+    } else if (SVG_LANGS.has(block.language)) {
+      issues.push(...checkSvgBlock(block));
+    } else if (CSS_LANGS.has(block.language)) {
+      issues.push(...checkCssBlock(block));
     }
   }
 

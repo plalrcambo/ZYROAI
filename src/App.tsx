@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Crown, PanelLeft, Plus } from 'lucide-react';
+import { PanelLeft, Plus, Settings } from 'lucide-react';
 import type {
   AssistantMode,
   ChatAttachment,
@@ -29,6 +29,7 @@ import { WelcomeIntro } from './components/WelcomeIntro';
 import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
 import { ProUpgradeModal } from './components/ProUpgradeModal';
 import { ProAvatar } from './components/ProAvatar';
+import { SettingsModal, type KhmerFontOption } from './components/SettingsModal';
 
 const QUICK_PROMPTS = [
   'Write a clean TypeScript debounce hook with unit tests',
@@ -64,6 +65,21 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [khmerFont, setKhmerFont] = useState<KhmerFontOption>(() => {
+    if (typeof window === 'undefined') return 'google-sans';
+    const saved = window.localStorage.getItem('zyroai_khmer_font');
+    return saved === 'kantumruy' || saved === 'noto-khmer' ? saved : 'google-sans';
+  });
+
+  useEffect(() => {
+    document.documentElement.dataset.khmerFont = khmerFont;
+    try {
+      window.localStorage.setItem('zyroai_khmer_font', khmerFont);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [khmerFont]);
 
   const abortRef = useRef<AbortController | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -477,6 +493,14 @@ export default function App() {
     }
   };
 
+  const handleClearAllChats = () => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
+    setConversations([]);
+    setActiveId(null);
+    saveConversationsToStorage([]);
+  };
+
   if (showIntro) {
     return (
       <>
@@ -519,9 +543,7 @@ export default function App() {
         onNewChat={handleNewChat}
         onSelectChat={handleSelectChat}
         onDeleteChat={handleDeleteChat}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenUpgrade={() => setProModalOpen(true)}
-        onSignOut={handleSignOut}
+        onOpenSettings={() => setSettingsModalOpen(true)}
       />
 
       <div className="flex-1 min-w-0 flex flex-col h-full bg-pastel-ambient">
@@ -556,21 +578,10 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {!currentUser?.isPro && (
+            {currentUser && (
               <button
                 type="button"
-                onClick={() => setProModalOpen(true)}
-                className="btn-liquid-glass h-9 px-3.5 text-[0.82rem] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Crown className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
-                <span>Upgrade</span>
-              </button>
-            )}
-
-            {currentUser ? (
-              <button
-                type="button"
-                onClick={() => setProModalOpen(true)}
+                onClick={() => setSettingsModalOpen(true)}
                 aria-label={`Account ${currentUser.email}`}
                 className="inline-flex items-center gap-2 pl-0.5 pr-1.5 py-0.5 rounded-full hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
               >
@@ -581,30 +592,30 @@ export default function App() {
                   size="sm"
                   useLogo={currentUser.isPro}
                 />
-                <span className="hidden md:inline text-[0.8rem] font-semibold text-[#374151] max-w-[140px] truncate">
+                <span className="hidden md:inline text-[0.8rem] font-semibold text-[#374151] max-w-[130px] truncate">
                   {currentUser.email.split('@')[0]}
                 </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setAuthModalOpen(true)}
-                className="btn-liquid-glass h-9 px-3.5 text-[0.82rem] inline-flex items-center whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Sign In
               </button>
             )}
 
             <button
               type="button"
               onClick={handleNewChat}
-              className={`btn-hd-primary h-9 px-4 text-[0.83rem] rounded-full inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                desktopSidebarOpen ? 'lg:hidden' : ''
-              }`}
+              aria-label="New Chat"
+              className="btn-liquid-glass h-9 px-3.5 text-[0.82rem] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
               <span className="hidden sm:inline">New Chat</span>
-              <span className="sm:hidden">New</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsModalOpen(true)}
+              aria-label="Open settings menu"
+              className="btn-liquid-glass h-9 px-3 text-[0.82rem] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
+              <span className="hidden sm:inline">Settings</span>
             </button>
           </div>
         </header>
@@ -729,6 +740,20 @@ export default function App() {
         onClose={() => setProModalOpen(false)}
         onRequireLogin={() => setAuthModalOpen(true)}
         onUserUpdated={setCurrentUser}
+      />
+      <SettingsModal
+        open={settingsModalOpen}
+        user={currentUser}
+        khmerFont={khmerFont}
+        conversationCount={conversations.length}
+        onClose={() => setSettingsModalOpen(false)}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenUpgrade={() => setProModalOpen(true)}
+        onSignOut={handleSignOut}
+        onKhmerFontChange={setKhmerFont}
+        onNewChat={handleNewChat}
+        onGoHome={() => setShowIntro(true)}
+        onClearAllChats={handleClearAllChats}
       />
     </div>
   );

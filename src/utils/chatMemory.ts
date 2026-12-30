@@ -25,7 +25,10 @@ const SEARCH_INTENT_REGEX =
   /(https?:\/\/|ស្វែងរក|ស្រាវជ្រាវ|ព័ត៌មានថ្មី|ព័ត៌មានផ្ទាល់|ថ្ងៃនេះ|ឆ្នាំ\s*202\d|ចុងក្រោយ|តម្លៃ|អាកាសធាតុ|ពិន្ទុ|ប្រភព|ឯកសារយោង|ឯកសារពិត|ប្រវត្តិសាស្ត្រ|ប្រវត្តិ|ជីវប្រវត្តិ|វិទ្យាសាស្ត្រ|រកវេបសាយ|វេបសាយ|គេហទំព័រ|top\s*-?\s*up|search|research|latest|news|today|current|weather|price|stock|who won|who is|score|wikipedia|history|fact\s*check|verify)/i;
 
 const DIAGRAM_INTENT_REGEX =
-  /(គូស\s*រូប|គូស\s*(?:ត្រីកោណ|ចតុកោណ|ការេ|ការ៉េ|រង្វង់|ពហុកោណ|ប្រលេឡូក្រាម|ចតុកោណកែង|ចតុកោណព្នាយ|រូបធរណីមាត្រ|ក្រាហ្វ|ដ្យាក្រាម|បន្ទាត់|មុំ|ស៊ីឡាំង|កោណ|គូប|ពីរ៉ាមីត|ស្វ៊ែរ|វ៉ិចទ័រ|ប្រព័ន្ធអ័ក្ស|សៀគ្វី|កម្លាំង|រលក|ប៉ោល|កញ្ចក់|ពីតាករ)|គូរ\s*(?:ត្រីកោណ|ចតុកោណ|ការេ|ការ៉េ|រង្វង់|ក្រាហ្វ|ដ្យាក្រាម|រូបធរណីមាត្រ|សៀគ្វី|កម្លាំង|រលក)|មិនចេះគូស|អត់ចេះគូស|ជួយគូស|pythagorean\s+theorem|draw\s+(?:a|an|the|me\s+a)?\s*(?:right\s+|isosceles\s+|equilateral\s+|scalene\s+|obtuse\s+|acute\s+)?(?:triangle|circle|square|rectangle|parallelogram|trapezoid|rhombus|pentagon|hexagon|octagon|polygon|cube|cylinder|cone|sphere|pyramid|prism|angle|graph|plot|parabola|coordinate|vector|number\s+line|venn\s+diagram|diagram|geometry|geometric\s+figure|figure|flowchart|free[\s-]*body\s+diagram|force\s+diagram|electric\s+circuit|circuit|wave|sine\s+wave|pendulum|inclined\s+plane|lens|ray\s+diagram|physics\s+diagram|scientific\s+illustration)|sketch\s+(?:a|an|the)?\s*(?:triangle|circle|square|rectangle|graph|diagram|figure|shape|geometry|circuit|force|wave)|create\s+(?:a|an)?\s*(?:right\s+triangle|pythagorean|geometry\s+diagram|physics\s+diagram|circuit\s+diagram|force\s+diagram|scientific\s+illustration|educational\s+diagram))/i;
+  /(គូស\s*រូប|គូស\s*ផែនទី|ផែនទី(?:\s*(?:គំនិត|បង្ហាញផ្លូវ|តំបន់|ទីតាំង|សាលា|កម្ពុជា|ប្រព័ន្ធ|វេបសាយ))?|គូស\s*(?:ត្រីកោណ|ចតុកោណ|ការេ|ការ៉េ|រង្វង់|ពហុកោណ|ប្រលេឡូក្រាម|ចតុកោណកែង|ចតុកោណព្នាយ|រូបធរណីមាត្រ|ក្រាហ្វ|ដ្យាក្រាម|បន្ទាត់|មុំ|ស៊ីឡាំង|កោណ|គូប|ពីរ៉ាមីត|ស្វ៊ែរ|វ៉ិចទ័រ|ប្រព័ន្ធអ័ក្ស|សៀគ្វី|កម្លាំង|រលក|ប៉ោល|កញ្ចក់|ពីតាករ)|គូរ\s*(?:ផែនទី|ត្រីកោណ|ចតុកោណ|ការេ|ការ៉េ|រង្វង់|ក្រាហ្វ|ដ្យាក្រាម|រូបធរណីមាត្រ|សៀគ្វី|កម្លាំង|រលក)|មិនចេះគូស|អត់ចេះគូស|ជួយគូស|pythagorean\s+theorem|(?:draw|sketch|create|make|design)\s+(?:a|an|the|me\s+a)?\s*(?:clear\s+|simple\s+|detailed\s+)?(?:map|road\s*map|mind\s*map|site\s*map|campus\s+map|floor\s+plan|network\s+diagram|architecture\s+diagram|system\s+diagram|sequence\s+diagram|block\s+diagram|flowchart|flow\s+chart)|draw\s+(?:a|an|the|me\s+a)?\s*(?:right\s+|isosceles\s+|equilateral\s+|scalene\s+|obtuse\s+|acute\s+)?(?:triangle|circle|square|rectangle|parallelogram|trapezoid|rhombus|pentagon|hexagon|octagon|polygon|cube|cylinder|cone|sphere|pyramid|prism|angle|graph|plot|parabola|coordinate|vector|number\s+line|venn\s+diagram|diagram|geometry|geometric\s+figure|figure|flowchart|free[\s-]*body\s+diagram|force\s+diagram|electric\s+circuit|circuit|wave|sine\s+wave|pendulum|inclined\s+plane|lens|ray\s+diagram|physics\s+diagram|scientific\s+illustration)|sketch\s+(?:a|an|the)?\s*(?:triangle|circle|square|rectangle|graph|diagram|figure|shape|geometry|circuit|force|wave|map)|create\s+(?:a|an)?\s*(?:right\s+triangle|pythagorean|geometry\s+diagram|physics\s+diagram|circuit\s+diagram|force\s+diagram|scientific\s+illustration|educational\s+diagram))/i;
+
+const DOCUMENT_TASK_REGEX =
+  /(បង្កើត\s*ឯកសារ|កែ\s*(?:សម្រួល\s*)?ឯកសារ|សរសេរ\s*ឯកសារ|រៀបចំ\s*ឯកសារ|ពិនិត្យ\s*ឯកសារ|ស្វែងយល់\s*ឯកសារ|បម្លែង\s*ឯកសារ|របាយការណ៍|កិច្ចសន្យា|សំណើរ?គម្រោង|លិខិតផ្លូវការ|ប្រវត្តិរូប|គម្រោងមេរៀន|ឯកសារ\s*(?:pdf|word|doc|markdown|txt)|create\s+(?:a|an|this)?\s*(?:document|report|proposal|contract|policy|spec|specification|guide|manual|lesson\s+plan|sop|resume|cv|whitepaper|handbook|readme)|edit\s+(?:this|the|my)?\s*(?:document|doc|file|pdf|report|draft|markdown)|rewrite\s+(?:this|the|my)?\s*(?:document|doc|file|pdf|report)|export\s+(?:as|to)?\s*(?:pdf|doc|word|markdown|html|txt))/i;
 
 const LOGO_INTENT_REGEX =
   /(?:\blogo\b|ឡូហ្គោ|ឡូហ្គូ|ស្លាកសញ្ញា|និមិត្តសញ្ញា(?:ក្រុមហ៊ុន|ហាង|ម៉ាក)?|brand\s*mark|monogram|company\s+emblem|business\s+emblem|app\s+icon|brand\s+icon|trademark)/i;
@@ -232,13 +235,23 @@ export function classifyTaskSpecialty(
 }
 
 /**
- * Detects requests to draw a clean geometry figure, math shape, graph, or paper diagram.
+ * Detects requests to draw a clean geometry figure, math shape, graph, map, or paper diagram.
  */
 export function shouldDrawPaperDiagram(text: string, _useCanvas: boolean = false): boolean {
   const clean = (text ?? '').trim();
   if (!clean) return false;
   if (LOGO_INTENT_REGEX.test(clean)) return false;
   return DIAGRAM_INTENT_REGEX.test(clean);
+}
+
+/**
+ * Detects requests to create, inspect, rewrite, or export structured documents
+ * (reports, proposals, contracts, resumes, lesson plans, SOPs, PDF/Word drafts).
+ */
+export function isDocumentTaskPrompt(text: string): boolean {
+  const clean = (text ?? '').trim();
+  if (!clean) return false;
+  return DOCUMENT_TASK_REGEX.test(clean);
 }
 
 /**

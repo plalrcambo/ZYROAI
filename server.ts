@@ -114,6 +114,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-helium';
+const PRO_MODEL_NAME = (process.env.PRO_MODEL_NAME ?? '').trim();
 const CHAT_MODEL_FAST = 'gemini-3.5-flash-lite';
 const TRANSCRIBE_MODEL = 'gemini-3.5-transcribe';
 let searchQuotaCooldownUntil = 0;
@@ -741,22 +742,23 @@ Keep it concise (under 100 words).\n\nRequest: ${clean.slice(0, 650)}`,
   try {
     const svgRes = await ai.interactions.create({
       model: MODEL_NAME,
-      input: `You are an advanced educational diagram and scientific illustration AI.
-Priority: MATHEMATICAL & SCIENTIFIC ACCURACY FIRST, visual beauty second!
-Create ONE crisp, high-resolution SVG educational infographic (viewBox="0 0 1024 768") for this specification:
+      input: `You are an advanced educational diagram, map, and scientific illustration AI.
+Priority: MATHEMATICAL, GEOGRAPHIC & SCIENTIFIC ACCURACY FIRST, visual beauty second!
+Create ONE crisp, high-resolution SVG infographic (viewBox="0 0 1024 768") for this specification:
 "${spec}"
 
 Strict visual & scientific design requirements:
 1. Clean airy white & light-blue educational infographic backdrop:
    - Rounded light-blue sky gradient background (#E0F2FE → #F0F9FF → #DBEAFE, rx="28") with soft white glow and subtle light-blue grid pattern (<pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"> with thin #93C5FD opacity 0.25 lines) inside a rounded frame (x="20" y="20" width="984" height="728" rx="22").
    - Clean crisp title at top-left (x="52" y="64", bold navy #1E3A8A).
-2. Left/main drawing zone (x=[80..540] if formula card on right, or centered x=[120..904] for wide circuits/waves/graphs):
-   - Compute accurate proportional (x, y) pixel coordinates. Verify every angle, perpendicular corner, tangent, force arrow direction, circuit loop, and wave period mathematically BEFORE emitting SVG!
+2. Left/main drawing zone (x=[80..540] if formula/legend card on right, or centered x=[120..904] for wide maps/circuits/waves/graphs):
+   - Compute accurate proportional (x, y) pixel coordinates. Verify every angle, perpendicular corner, tangent, force arrow direction, route path, circuit loop, and wave period mathematically BEFORE emitting SVG!
+   - **Maps, Roadmaps, Campus/Site Maps & Architecture Diagrams**: include a crisp North compass rose (top-right inside frame) when geographic/spatial, clear color-coded zones/buildings/nodes with rounded corners and soft shadows, directional route arrows with <marker> arrowheads, clean spacing between boxes so NO text ever touches a border or line, and a compact Legend card!
    - Geometry shapes: bold royal-blue edges (#1D4ED8, stroke-width="5.5"), soft sky fill (#BFDBFE fill-opacity="0.35"), dark navy vertex dots (r="7.5" with white stroke), crisp green square corner marker for 90° angles, amber angle arcs, crimson (#E11D48) side/unknown labels placed strictly outside midpoints with ZERO overlap.
    - Physics & science illustrations: crisp standard textbook symbols (battery, resistor zigzag, bulb, switch, ammeter; arrows with proper <marker> arrowheads for forces F, mg, N, f, velocity v, acceleration a, light rays; clean labeled crest/trough/wavelength/amplitude for waves).
    - 3D shapes (cube, cylinder, cone, pyramid, prism, sphere): accurate perspective with dashed hidden back edges.
-3. Optional right-hand frosted white/sky cards (with crisp royal-blue header tab #2563EB→#1E3A8A) displaying the relevant FORMULA and KEY DEFINITIONS cleanly when helpful.
-4. Labels strictly ASCII letters, numbers, standard math/physics symbols (², ³, √, π, θ, Ω, °, =, ?, →, cm, m, N, V, A, Hz, s) — NO Khmer script inside SVG so fonts render crisply across every device (Khmer explanations appear right below in HTML).
+3. Optional right-hand frosted white/sky cards (with crisp royal-blue header tab #2563EB→#1E3A8A) displaying the relevant FORMULA, LEGEND, or KEY DEFINITIONS cleanly when helpful.
+4. Labels strictly ASCII letters, numbers, standard math/physics symbols (², ³, √, π, θ, Ω, °, =, ?, →, cm, m, km, N, V, A, Hz, s) — NO Khmer script inside SVG so fonts render crisply across every device (Khmer explanations appear right below in HTML).
 5. Strict accuracy rules:
    - NEVER draw incorrect angles or distorted shapes.
    - NEVER randomly place overlapping labels.
@@ -952,16 +954,28 @@ function buildUniversalChatInstruction(
   specialty: TaskSpecialty = 'casual',
   mathCoachMode: boolean = false,
   revealFullAnswer: boolean = false,
-  allowThaiScript: boolean = false
+  allowThaiScript: boolean = false,
+  isKhmerPrompt: boolean = false,
+  isProTier: boolean = false
 ): string {
+  const khmerCodeRule = isKhmerPrompt
+    ? `\n- **Khmer Code Comments**: Because the user asked in Khmer, write concise, natural **Khmer** explanations inside code comments (\`// ...\`, \`# ...\`, \`/* ... */\`, \`<!-- ... -->\`) while keeping all language keywords, variable names, function names, and identifiers valid English.`
+    : '';
+  const proArchitectRule = isProTier
+    ? `\n- **Pro Principal Architect Standard**:
+  - Think deeply through architecture, edge cases, responsiveness, security, and maintainability before replying.
+  - When building websites or web apps, emit **complete, self-contained, polished, runnable code** (responsive layout, cohesive visual hierarchy, crisp typography, working JS interactivity) — NEVER truncate with \`// ... rest of code\` or TODO stubs!
+  - When creating, inspecting, or editing documents (reports, proposals, contracts, resumes, lesson plans, SOPs, PDFs), produce clean, publication-ready Markdown with clear headings, tables, and executive summary so the user can export directly as HTML/PDF, \`.md\`, or \`.txt\`, and edit seamlessly across follow-up turns.
+  - When solving or advising on geometry (ធរណីមាត្រ), physics, or math, verify every angle, side length, theorem, and unit twice.`
+    : '';
   const modePart =
     mode === 'deep'
       ? `You are running in **Pro (Deep Analysis)** mode.
-Deliver thorough, high-rigor help beyond a surface reply:
+Deliver thorough, flagship-level help beyond a surface reply:
 - Understand the user's true goal and provide deeper context, edge cases, and practical insight.
 - Reason step by step, verify numbers/formulas/claims in 2 ways, and organize cleanly with headings, tables, or concise bullets.
-- End with a real Markdown callout (\`> **Tip:** ...\` or \`> **Important!** ...\`) in the user's language.`
-      : `You are running in **Daily (Fast & Clear)** mode. Reply quickly, clearly, accurately, and concisely.`;
+- End with a real Markdown callout (\`> **Tip:** ...\` or \`> **Important!** ...\`) in the user's language.${proArchitectRule}`
+      : `You are running in **Daily (Fast & Clear)** mode. Reply quickly, clearly, accurately, and concisely.${proArchitectRule}`;
 
   const emojiRule = allowPraiseEmoji
     ? 'The user just praised or thanked you — you may use 1 polite, minimal emoji.'
@@ -1016,7 +1030,8 @@ Deliver thorough, high-rigor help beyond a surface reply:
   1. Brief explanation of how it works (in the user's language)
   2. Time/space complexity when relevant
   3. Sample test cases or usage example
-- If debugging user code, clearly identify the root cause first, then show the fixed verified code.`
+- If debugging user code, clearly identify the root cause first, then show the fixed verified code.
+- For websites/HTML/CSS/SVG, always close every tag (\`</html>\`, \`</div>\`, \`</script>\`, \`</style>\`, \`</svg>\`), include \`viewBox\` on SVG elements, and verify inline \`<script>\` / \`<style>\` syntax strictly!${khmerCodeRule}`
         : specialty === 'quiz'
           ? `\n\nSpecialty: **Quiz & Flashcards Generator**:
 - Write a brief 1-2 sentence encouraging intro in the user's language.
@@ -1143,7 +1158,7 @@ Core Principles:
 4. Visual Clarity & Highlighting: Make important points pop cleanly using \`==highlighted key phrase==\`, inline semantic tags like \`[CRITICAL]\`, \`[HIGH]\`, \`[MEDIUM]\`, \`[SAFE]\`, \`[FIXED]\`, \`[KEY]\`, or \`[សំខាន់]\`, and colored callout blockquotes (\`> [!CRITICAL] ...\`, \`> [!WARNING] ...\`, \`> [!SAFE] ...\`, \`> [!INFO] ...\`, \`> [!TIP] ...\`) whenever highlighting risks, fixes, or key takeaways.
 5. Context Memory: Remember details shared earlier in the current conversation for coherent follow-ups.
 6. Honesty: Never invent facts or fake URLs.
-7. Safety & Law: Never assist with illegal acts, cyberattacks/hacking, attacking or touching other people's websites, unauthorized Telegram scraping, personal data theft, or private location tracking.${specialtyDirective}${mathCoachDirective}${phoneticRule}${imageNote}${researchPart}${structuredBlocksRule}${memoryContext}`;
+7. Safety & Law: Never assist with illegal acts, cyberattacks/hacking, attacking or touching other people's websites, unauthorized Telegram scraping, personal data theft, or private location tracking.${khmerCodeRule}${specialtyDirective}${mathCoachDirective}${phoneticRule}${imageNote}${researchPart}${structuredBlocksRule}${memoryContext}`;
 }
 
 function buildFastCasualInstruction(
@@ -1883,6 +1898,10 @@ async function createApp() {
                 }
           )
         );
+    const authUser = await resolveAuthenticatedUser(req);
+    const isProUser = isProActive(authUser);
+    const isKhmerPrompt = /[\u1780-\u17FF]/.test(lastUserText);
+
     const mathCoachMode = !simpleGreeting && !isFocusedSkill && isMathHomeworkPrompt(lastUserText);
     const revealFullAnswer =
       !simpleGreeting && !isFocusedSkill && isExplicitAnswerReveal(lastUserText);
@@ -1897,7 +1916,9 @@ async function createApp() {
           specialty,
           mathCoachMode,
           revealFullAnswer,
-          allowThaiScript
+          allowThaiScript,
+          isKhmerPrompt,
+          isProUser
         );
 
     const buildInput = (includePriorHistory: boolean): string | Array<Record<string, unknown>> => {
@@ -1935,9 +1956,6 @@ async function createApp() {
       Date.now() >= searchQuotaCooldownUntil;
     const hasUrlInPrompt = !simpleGreeting && /https?:\/\/\S+/i.test(lastUserText);
 
-    const authUser = await resolveAuthenticatedUser(req);
-    const isProUser = isProActive(authUser);
-
     const modelTier = resolveChatModelTier({
       text: lastUserText,
       mode,
@@ -1946,7 +1964,16 @@ async function createApp() {
       mathCoachMode,
       revealFullAnswer,
     });
-    let activeModel = isProUser || modelTier === 'smart' ? MODEL_NAME : CHAT_MODEL_FAST;
+    const useOptionalPaidProModel =
+      Boolean(PRO_MODEL_NAME) &&
+      isProUser &&
+      !simpleGreeting &&
+      (mode === 'deep' || modelTier === 'smart');
+    let activeModel = useOptionalPaidProModel
+      ? PRO_MODEL_NAME
+      : isProUser || modelTier === 'smart'
+        ? MODEL_NAME
+        : CHAT_MODEL_FAST;
     const effectiveThinkingLevel = resolveThinkingLevel({
       text: lastUserText,
       mode,
@@ -2142,6 +2169,13 @@ async function createApp() {
               /\b429\b/.test(msg) ||
               msg.includes('RESOURCE_EXHAUSTED') ||
               msg.includes('quota'));
+          const isProModelUnavailable =
+            Boolean(PRO_MODEL_NAME) &&
+            activeModel === PRO_MODEL_NAME &&
+            (/\b(400|401|403|404|429)\b/.test(msg) ||
+              msg.includes('RESOURCE_EXHAUSTED') ||
+              msg.includes('PERMISSION_DENIED') ||
+              msg.includes('quota'));
           const isModelQuota =
             !useTools &&
             !usedModelFallback &&
@@ -2155,6 +2189,11 @@ async function createApp() {
 
           if (isExpiredPrev) {
             usePrev = false;
+            continue;
+          }
+          if (isProModelUnavailable) {
+            // Seamlessly fall back to free-tier flagship gemini-helium when PRO_MODEL_NAME requires billing or hits quota
+            activeModel = MODEL_NAME;
             continue;
           }
           if (isSearchQuota) {
@@ -2200,17 +2239,19 @@ async function createApp() {
           allowPraiseEmoji
         );
 
-        // Automatic code syntax verification & one-pass self-repair for coding / security responses
-        if (
-          (specialty === 'coding' || specialty === 'security') &&
-          finalCleanContent.includes('```')
-        ) {
-          const check = verifyMarkdownCodeBlocks(finalCleanContent);
-          if (!check.ok && check.issues.length > 0 && !closed) {
+        // Automatic code syntax verification & self-repair (up to 2 passes for Pro/Admin)
+        if (finalCleanContent.includes('```')) {
+          const maxRepairPasses = isProUser ? 2 : 1;
+          for (let repairPass = 0; repairPass < maxRepairPasses && !closed; repairPass += 1) {
+            const check = verifyMarkdownCodeBlocks(finalCleanContent);
+            if (check.ok || check.issues.length === 0) break;
             writeSseEvent(res, 'trace', {
-              id: `code-verify-${Date.now()}`,
+              id: `code-verify-${Date.now()}-${repairPass}`,
               kind: 'verify',
-              label: 'Self-checking & fixing code syntax',
+              label:
+                repairPass === 0
+                  ? 'Self-checking & fixing code syntax'
+                  : 'Running second Pro verification pass',
               detail: check.issues.map((i) => i.message).slice(0, 2).join(' · '),
             });
             try {
@@ -2224,25 +2265,26 @@ async function createApp() {
                 .join('\n');
               const repairRes = await ai.interactions.create({
                 model: activeModel,
-                input: `Our automated syntax verifier caught these code error(s) in your draft answer:\n${issueList}\n\nFix ALL syntax errors cleanly inside the draft answer below while keeping the EXACT same language, explanation, formatting, and structure. Return ONLY the corrected complete answer (no extra commentary about the verifier).\n\n--- DRAFT ANSWER ---\n${finalCleanContent}`,
+                input: `Our automated syntax verifier caught these code error(s) in your draft answer:\n${issueList}\n\nFix ALL syntax errors cleanly inside the draft answer below while keeping the EXACT same language, Khmer code comments (if present), explanation, formatting, and structure. Return ONLY the corrected complete answer (no extra commentary about the verifier).\n\n--- DRAFT ANSWER ---\n${finalCleanContent}`,
                 system_instruction:
-                  'You are a principal software engineer performing a final compiler-grade code review. Fix every syntax error, double-dot, missing object (like return res.status), mismatched bracket, invalid JSON, or wrong operator while preserving 100% of the intended logic and the user language.',
-                generation_config: { thinking_level: 'medium' },
+                  'You are a principal software engineer performing a final compiler-grade code review. Fix every syntax error (double-dot, missing res object, empty assignment, console/DOM typo, mismatched bracket, unclosed HTML/SVG/CSS tag, missing SVG viewBox, invalid JSON, or wrong Python operator) while preserving 100% of the intended logic and the user language.',
+                generation_config: { thinking_level: isProUser ? 'high' : 'medium' },
                 store: false,
               });
               const repairedRaw = (repairRes.output_text ?? '').trim();
-              if (repairedRaw.length > 40) {
-                const repairedClean = stripUnwantedEmojis(
-                  sanitizeOutput(repairedRaw),
-                  allowPraiseEmoji
-                );
-                const recheck = verifyMarkdownCodeBlocks(repairedClean);
-                if (recheck.issues.length < check.issues.length) {
-                  finalCleanContent = repairedClean;
-                }
+              if (repairedRaw.length <= 40) break;
+              const repairedClean = stripUnwantedEmojis(
+                sanitizeOutput(repairedRaw),
+                allowPraiseEmoji
+              );
+              const recheck = verifyMarkdownCodeBlocks(repairedClean);
+              if (recheck.issues.length < check.issues.length) {
+                finalCleanContent = repairedClean;
+              } else {
+                break;
               }
             } catch {
-              // Keep original draft cleanly if repair call fails
+              break;
             }
           }
         }
