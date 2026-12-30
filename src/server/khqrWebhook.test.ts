@@ -560,3 +560,61 @@ test('extra: canSafelyCancelExpiredPayment enforces 70-min grace and monitoring_
   });
   assert.equal(okRes.allowed, true);
 });
+
+test('extra: upsertVerifiedGoogleUser preserves existing user ID, proExpiresAt, and admin flag', async () => {
+  const store = new FilePaymentStore(null);
+  const first = await store.upsertVerifiedGoogleUser('Returning@Gmail.com', 'google_uid_1');
+  assert.equal(first.id, 'google_uid_1');
+  assert.equal(first.email, 'returning@gmail.com');
+  assert.equal(first.isAdmin, false);
+
+  // Fulfill a Pro order for that user
+  const order = await store.createOrder({
+    id: 'ord_google_1',
+    userId: first.id,
+    planId: 'pro_1m',
+    expectedAmount: 6,
+    expectedCurrency: 'USD',
+    durationDays: 30,
+    idempotencyKey: 'ord_google_1-a1',
+  });
+  await store.attachPaymentToOrder(order.id, {
+    paymentId: 'pay_google_1',
+    checkoutUrl: null,
+    qrString: null,
+    qrCardSvgUrl: null,
+    conversionRate: null,
+    requestedAmount: null,
+    requestedCurrency: null,
+    displayAmount: 6,
+    displayCurrency: 'USD',
+    expiresAt: null,
+  });
+  await store.commitWebhookEventAtomic({
+    eventId: 'evt_google_1',
+    eventType: 'payment.completed',
+    paymentId: 'pay_google_1',
+    referenceId: 'ord_google_1',
+    livemode: true,
+    test: false,
+    paymentStatus: 'paid',
+    amount: 6,
+    currency: 'USD',
+    requestedAmount: null,
+    requestedCurrency: null,
+    late: false,
+    receivedAt: new Date().toISOString(),
+  });
+
+  const afterPaid = await store.getUserById(first.id);
+  assert.ok(afterPaid?.proExpiresAt);
+
+  // Returning Google sign-in with same email must keep id and proExpiresAt intact
+  const second = await store.upsertVerifiedGoogleUser('returning@gmail.com', 'google_uid_2');
+  assert.equal(second.id, first.id);
+  assert.equal(second.proExpiresAt, afterPaid?.proExpiresAt);
+
+  // Owner email receives admin Pro access automatically
+  const owner = await store.upsertVerifiedGoogleUser('BONG93613@gmail.com', 'owner_uid_1');
+  assert.equal(owner.isAdmin, true);
+});

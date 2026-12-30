@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import zyroIcon from '../assets/images/zyroai_site_icon_1798559063728.jpg';
 
 interface ProAvatarProps {
@@ -6,6 +7,7 @@ interface ProAvatarProps {
   isAdmin?: boolean;
   size?: 'sm' | 'md';
   useLogo?: boolean;
+  photoURL?: string | null;
 }
 
 export function ProAvatar({
@@ -14,10 +16,14 @@ export function ProAvatar({
   isAdmin = false,
   size = 'sm',
   useLogo = false,
+  photoURL = null,
 }: ProAvatarProps) {
+  const [imgFailed, setImgFailed] = useState(false);
   const initial = (email.trim()[0] ?? 'Z').toUpperCase();
   const dim = size === 'sm' ? 'w-8 h-8' : 'w-10 h-10';
   const textSize = size === 'sm' ? 'text-[0.82rem]' : 'text-[0.95rem]';
+  const safePhoto =
+    photoURL && photoURL.startsWith('https://') && !imgFailed ? photoURL : null;
 
   return (
     <span className="relative inline-flex items-center justify-center shrink-0 select-none">
@@ -29,7 +35,15 @@ export function ProAvatar({
         <span
           className={`${dim} rounded-full overflow-hidden bg-white flex items-center justify-center font-extrabold ${textSize} text-[#0F172A] ring-2 ring-white`}
         >
-          {useLogo ? (
+          {safePhoto ? (
+            <img
+              src={safePhoto}
+              alt="Google account avatar"
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : useLogo ? (
             <img
               src={zyroIcon}
               alt="ZYROAI account"

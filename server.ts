@@ -73,6 +73,8 @@ import {
 } from './src/server/khqrpay.ts';
 import { createDefaultPaymentStore, toPublicUser } from './src/server/paymentStore.ts';
 import { createKhqrWebhookHandler } from './src/server/khqrWebhook.ts';
+import { getApp, getApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
@@ -111,6 +113,26 @@ async function fetchPublicApisSecurityEntries(): Promise<PublicApiSecurityEntry[
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+function loadFirebaseProjectId(): string | null {
+  try {
+    const configPath = path.join(__dirname, 'firebase-applet-config.json');
+    if (!fs.existsSync(configPath)) return null;
+    const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { projectId?: unknown };
+    return typeof raw.projectId === 'string' && raw.projectId.trim()
+      ? raw.projectId.trim()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const FIREBASE_PROJECT_ID = loadFirebaseProjectId();
+const firebaseAdminApp = FIREBASE_PROJECT_ID
+  ? getApps().length
+    ? getApp()
+    : initializeAdminApp({ projectId: FIREBASE_PROJECT_ID })
+  : null;
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_NAME = 'gemini-helium';
@@ -1204,17 +1226,16 @@ async function createApp() {
   const resolveAuthenticatedUser = async (req: Request) => {
     const token = extractBearerToken(req);
     if (!token) return null;
-    return paymentStore.getUserBySessionToken(token);
-  };
-
-  const verifyAdminBootstrapCode = (provided: string): boolean => {
-    const expected = (process.env.ADMIN_BOOTSTRAP_SECRET ?? '').trim();
-    if (!expected) return true;
-    if (!provided) return false;
-    const a = Buffer.from(provided, 'utf8');
-    const b = Buffer.from(expected, 'utf8');
-    if (a.length !== b.length) return false;
-    return crypto.timingSafeEqual(a, b);
+    if (!firebaseAdminApp) return null;
+    try {
+      const decoded = await getAdminAuth(firebaseAdminApp).verifyIdToken(token);
+      if (!decoded.email || decoded.email_verified !== true || !decoded.uid) {
+        return null;
+      }
+      return await paymentStore.upsertVerifiedGoogleUser(decoded.email, decoded.uid);
+    } catch {
+      return null;
+    }
   };
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -1234,74 +1255,21 @@ async function createApp() {
     });
   });
 
-  app.post('/api/auth/register', async (req: Request, res: Response) => {
-    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const adminCode = typeof req.body?.adminCode === 'string' ? req.body.adminCode.trim() : '';
-
-    if (!isValidEmail(email)) {
-      res.status(400).json({ error: 'Please enter a valid email address.' });
-      return;
-    }
-    if (password.length < 8 || password.length > 128) {
-      res.status(400).json({ error: 'Password must be between 8 and 128 characters.' });
-      return;
-    }
-    if (isAdminEmail(email) && !verifyAdminBootstrapCode(adminCode)) {
-      res.status(403).json({
-        error: 'This owner email requires the admin verification code set on the server.',
-        code: 'admin_code_required',
-      });
-      return;
-    }
-
-    try {
-      const user = await paymentStore.createUser(email, password);
-      const { token } = await paymentStore.createSession(user.id);
-      res.status(201).json({
-        token,
-        user: toPublicUser(user),
-      });
-    } catch (err) {
-      const code = (err as { code?: string })?.code;
-      if (code === 'email_exists') {
-        res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
-        return;
-      }
-      res.status(500).json({ error: 'Could not create account. Please try again.' });
-    }
+  app.post('/api/auth/register', (_req: Request, res: Response) => {
+    res.status(403).json({
+      error: 'Please sign in with your verified Google account.',
+      code: 'google_signin_required',
+    });
   });
 
-  app.post('/api/auth/login', async (req: Request, res: Response) => {
-    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-
-    if (!isValidEmail(email) || !password) {
-      res.status(400).json({ error: 'Please enter both your email and password.' });
-      return;
-    }
-
-    try {
-      const user = await paymentStore.verifyUserCredentials(email, password);
-      if (!user) {
-        res.status(401).json({ error: 'Invalid email or password.' });
-        return;
-      }
-      const { token } = await paymentStore.createSession(user.id);
-      res.json({
-        token,
-        user: toPublicUser(user),
-      });
-    } catch {
-      res.status(500).json({ error: 'Could not sign in. Please try again.' });
-    }
+  app.post('/api/auth/login', (_req: Request, res: Response) => {
+    res.status(403).json({
+      error: 'Please sign in with your verified Google account.',
+      code: 'google_signin_required',
+    });
   });
 
-  app.post('/api/auth/logout', async (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
-    if (token) {
-      await paymentStore.deleteSession(token);
-    }
+  app.post('/api/auth/logout', (_req: Request, res: Response) => {
     res.json({ ok: true });
   });
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PanelLeft, Plus, Settings } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import type {
   AssistantMode,
   ChatAttachment,
@@ -28,8 +28,7 @@ import { ChatComposer, type TextReferenceAttachment } from './components/ChatCom
 import { WelcomeIntro } from './components/WelcomeIntro';
 import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
 import { ProUpgradeModal } from './components/ProUpgradeModal';
-import { ProAvatar } from './components/ProAvatar';
-import { SettingsModal, type KhmerFontOption } from './components/SettingsModal';
+import { useFirebase, type KhmerFontOption } from './components/FirebaseProvider';
 
 const QUICK_PROMPTS = [
   'Write a clean TypeScript debounce hook with unit tests',
@@ -60,17 +59,80 @@ export default function App() {
   const [composerError, setComposerError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
 
-  // Auth session token stays strictly in JS/React memory (never stored in localStorage)
-  const [authToken, setAuthToken] = useState<string | null>(null);
-  const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
+  const {
+    firebaseUser,
+    idToken,
+    profileFont,
+    signOutUser,
+    saveFontPreference,
+  } = useFirebase();
+
+  const [serverUser, setServerUser] = useState<AuthenticatedUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
-  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [khmerFont, setKhmerFont] = useState<KhmerFontOption>(() => {
     if (typeof window === 'undefined') return 'google-sans';
     const saved = window.localStorage.getItem('zyroai_khmer_font');
     return saved === 'kantumruy' || saved === 'noto-khmer' ? saved : 'google-sans';
   });
+
+  // Fetch verified server user record (Pro/Admin status) whenever Firebase ID token changes
+  useEffect(() => {
+    if (!idToken) {
+      setServerUser(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/me', {
+      headers: { Authorization: `Bearer ${idToken}` },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { user?: AuthenticatedUser } | null) => {
+        if (!cancelled && data?.user) {
+          setServerUser(data.user);
+        }
+      })
+      .catch(() => {
+        // Keep Firebase user info visible even on transient network hiccup
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [idToken]);
+
+  // Sync Khmer font preference read from Firestore on sign-in
+  useEffect(() => {
+    if (profileFont) {
+      setKhmerFont(profileFont);
+    }
+  }, [profileFont]);
+
+  const currentUser = useMemo<AuthenticatedUser | null>(() => {
+    if (!firebaseUser || !firebaseUser.email || !firebaseUser.emailVerified) {
+      return null;
+    }
+    if (serverUser) {
+      return {
+        ...serverUser,
+        displayName: firebaseUser.displayName ?? serverUser.displayName ?? null,
+        photoURL: firebaseUser.photoURL ?? serverUser.photoURL ?? null,
+      };
+    }
+    return {
+      id: firebaseUser.uid,
+      email: firebaseUser.email,
+      isAdmin: false,
+      isPro: false,
+      proExpiresAt: null,
+      displayName: firebaseUser.displayName ?? null,
+      photoURL: firebaseUser.photoURL ?? null,
+    };
+  }, [firebaseUser, serverUser]);
+
+  const handleKhmerFontChange = (nextFont: KhmerFontOption) => {
+    setKhmerFont(nextFont);
+    void saveFontPreference(nextFont);
+  };
 
   useEffect(() => {
     document.documentElement.dataset.khmerFont = khmerFont;
@@ -202,8 +264,8 @@ export default function App() {
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (authToken) {
-        headers.Authorization = `Bearer ${authToken}`;
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
       }
       const response = await fetch('/api/chat', {
         method: 'POST',
@@ -476,21 +538,9 @@ export default function App() {
     return null;
   }, [messages]);
 
-  const handleAuthenticated = (token: string, user: AuthenticatedUser) => {
-    setAuthToken(token);
-    setCurrentUser(user);
-  };
-
   const handleSignOut = () => {
-    const tokenToRevoke = authToken;
-    setAuthToken(null);
-    setCurrentUser(null);
-    if (tokenToRevoke) {
-      void fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${tokenToRevoke}` },
-      }).catch(() => {});
-    }
+    setServerUser(null);
+    void signOutUser();
   };
 
   const handleClearAllChats = () => {
@@ -516,15 +566,14 @@ export default function App() {
         <AuthModal
           open={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
-          onAuthenticated={handleAuthenticated}
         />
         <ProUpgradeModal
           open={proModalOpen}
           user={currentUser}
-          token={authToken}
+          token={idToken}
           onClose={() => setProModalOpen(false)}
           onRequireLogin={() => setAuthModalOpen(true)}
-          onUserUpdated={setCurrentUser}
+          onUserUpdated={setServerUser}
         />
       </>
     );
@@ -538,86 +587,48 @@ export default function App() {
         isDesktopOpen={desktopSidebarOpen}
         isMobileOpen={mobileDrawerOpen}
         user={currentUser}
+        khmerFont={khmerFont}
         onCloseMobile={() => setMobileDrawerOpen(false)}
+        onCloseDesktop={() => setDesktopSidebarOpen(false)}
         onGoHome={() => setShowIntro(true)}
         onNewChat={handleNewChat}
         onSelectChat={handleSelectChat}
         onDeleteChat={handleDeleteChat}
-        onOpenSettings={() => setSettingsModalOpen(true)}
+        onClearAllChats={handleClearAllChats}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenUpgrade={() => setProModalOpen(true)}
+        onSignOut={handleSignOut}
+        onKhmerFontChange={handleKhmerFontChange}
       />
 
       <div className="flex-1 min-w-0 flex flex-col h-full bg-pastel-ambient">
-        {/* Clean top bar with Liquid Glass utility buttons */}
-        <header className="h-[64px] shrink-0 px-3 sm:px-5 flex items-center justify-between gap-3 border-b-2 border-[#E5E7EB]/80 bg-white/80 backdrop-blur-md">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (window.innerWidth >= 1024) {
-                  setDesktopSidebarOpen((prev) => !prev);
-                } else {
-                  setMobileDrawerOpen((prev) => !prev);
-                }
-              }}
-              aria-label="Toggle sidebar"
-              className="btn-liquid-glass w-9 h-9 inline-flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <PanelLeft className="w-4 h-4" aria-hidden="true" />
-            </button>
+        {/* Clean minimal top bar — ONLY left menu button (right side completely empty) */}
+        <header className="h-[58px] shrink-0 px-3 sm:px-5 flex items-center gap-3 border-b border-[#E5E7EB]/80 bg-white/95 lg:bg-white/85 lg:backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={() => {
+              if (window.innerWidth >= 1024) {
+                setDesktopSidebarOpen((prev) => !prev);
+              } else {
+                setMobileDrawerOpen((prev) => !prev);
+              }
+            }}
+            aria-label="Open menu"
+            className="w-10 h-10 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#0F172A] inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          >
+            <Menu className="w-5 h-5" aria-hidden="true" />
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setShowIntro(true)}
-              aria-label="ZYROAI Home"
-              className={`flex items-center shrink-0 cursor-pointer ${
-                desktopSidebarOpen ? 'lg:hidden' : ''
-              }`}
-            >
-              <ZyroLogo size="sm" />
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            {currentUser && (
-              <button
-                type="button"
-                onClick={() => setSettingsModalOpen(true)}
-                aria-label={`Account ${currentUser.email}`}
-                className="inline-flex items-center gap-2 pl-0.5 pr-1.5 py-0.5 rounded-full hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
-              >
-                <ProAvatar
-                  email={currentUser.email}
-                  isPro={currentUser.isPro}
-                  isAdmin={currentUser.isAdmin}
-                  size="sm"
-                  useLogo={currentUser.isPro}
-                />
-                <span className="hidden md:inline text-[0.8rem] font-semibold text-[#374151] max-w-[130px] truncate">
-                  {currentUser.email.split('@')[0]}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={handleNewChat}
-              aria-label="New Chat"
-              className="btn-liquid-glass h-9 px-3.5 text-[0.82rem] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">New Chat</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSettingsModalOpen(true)}
-              aria-label="Open settings menu"
-              className="btn-liquid-glass h-9 px-3 text-[0.82rem] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Settings className="w-4 h-4" aria-hidden="true" />
-              <span className="hidden sm:inline">Settings</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowIntro(true)}
+            aria-label="ZYROAI Home"
+            className={`flex items-center shrink-0 cursor-pointer ${
+              desktopSidebarOpen ? 'lg:hidden' : ''
+            }`}
+          >
+            <ZyroLogo size="sm" />
+          </button>
         </header>
 
         {/* Main Chat Area */}
@@ -731,29 +742,14 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onAuthenticated={handleAuthenticated}
       />
       <ProUpgradeModal
         open={proModalOpen}
         user={currentUser}
-        token={authToken}
+        token={idToken}
         onClose={() => setProModalOpen(false)}
         onRequireLogin={() => setAuthModalOpen(true)}
-        onUserUpdated={setCurrentUser}
-      />
-      <SettingsModal
-        open={settingsModalOpen}
-        user={currentUser}
-        khmerFont={khmerFont}
-        conversationCount={conversations.length}
-        onClose={() => setSettingsModalOpen(false)}
-        onOpenAuth={() => setAuthModalOpen(true)}
-        onOpenUpgrade={() => setProModalOpen(true)}
-        onSignOut={handleSignOut}
-        onKhmerFontChange={setKhmerFont}
-        onNewChat={handleNewChat}
-        onGoHome={() => setShowIntro(true)}
-        onClearAllChats={handleClearAllChats}
+        onUserUpdated={setServerUser}
       />
     </div>
   );

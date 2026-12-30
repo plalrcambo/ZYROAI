@@ -121,6 +121,7 @@ interface StoreSnapshot {
 
 export interface PaymentStore {
   createUser(email: string, password: string): Promise<StoredUser>;
+  upsertVerifiedGoogleUser(email: string, googleUid: string): Promise<StoredUser>;
   verifyUserCredentials(email: string, password: string): Promise<StoredUser | null>;
   getUserById(userId: string): Promise<StoredUser | null>;
   getUserByEmail(email: string): Promise<StoredUser | null>;
@@ -308,6 +309,41 @@ export class FilePaymentStore implements PaymentStore {
         id: `usr_${crypto.randomBytes(12).toString('hex')}`,
         email: normalized,
         passwordHash: hashPassword(password),
+        isAdmin: isAdminEmail(normalized),
+        proExpiresAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.snapshot.users[user.id] = user;
+      this.persistAtomic(this.snapshot);
+      return { ...user };
+    });
+  }
+
+  async upsertVerifiedGoogleUser(email: string, googleUid: string): Promise<StoredUser> {
+    return this.withLock(() => {
+      const normalized = normalizeEmail(email);
+      const now = new Date().toISOString();
+      const existing = Object.values(this.snapshot.users).find((u) => u.email === normalized);
+      if (existing) {
+        const shouldBeAdmin = existing.isAdmin || isAdminEmail(normalized);
+        if (existing.isAdmin !== shouldBeAdmin || !existing.updatedAt) {
+          existing.isAdmin = shouldBeAdmin;
+          existing.updatedAt = now;
+          this.persistAtomic(this.snapshot);
+        }
+        return { ...existing };
+      }
+
+      const safeUid = String(googleUid ?? '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const candidateId = safeUid && !this.snapshot.users[safeUid]
+        ? safeUid
+        : `usr_${crypto.randomBytes(12).toString('hex')}`;
+
+      const user: StoredUser = {
+        id: candidateId,
+        email: normalized,
+        passwordHash: 'google-oauth-only',
         isAdmin: isAdminEmail(normalized),
         proExpiresAt: null,
         createdAt: now,
