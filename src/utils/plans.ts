@@ -112,3 +112,25 @@ export function amountsMatch(expected: number, actual: unknown): boolean {
   if (!Number.isFinite(numericActual) || !Number.isFinite(expected)) return false;
   return Math.round(expected * 100) === Math.round(numericActual * 100);
 }
+
+/**
+ * Shared single-source-of-truth gate for assistant modes:
+ * Only verified active Pro subscribers and owner Admins may use 'deep' (Pro) mode.
+ */
+export function canUseAssistantMode(mode: string, hasProAccess: boolean): boolean {
+  if (mode === 'deep') return Boolean(hasProAccess);
+  return true;
+}
+
+/**
+ * Prevents non-Pro accounts from receiving Pro-tier 'high' reasoning depth
+ * even when Auto mode routes a complex prompt to deep analysis.
+ */
+export function capThinkingLevelForTier<T extends 'minimal' | 'low' | 'medium' | 'high'>(
+  level: T,
+  hasProAccess: boolean
+): 'minimal' | 'low' | 'medium' | 'high' {
+  if (!hasProAccess && level === 'high') return 'medium';
+  return level;
+}
+

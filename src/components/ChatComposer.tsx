@@ -18,6 +18,7 @@ import {
   FileText,
   Languages,
   Loader2,
+  Lock,
   Mic,
   Paperclip,
   PenLine,
@@ -33,6 +34,7 @@ import type { AssistantMode, ChatAttachment } from '../types';
 import { ALLOWED_ATTACHMENT_MIME_TYPES, validateAttachment } from '../utils/solutionParser';
 import { isTextReferenceFile, MAX_TEXT_ATTACHMENT_BYTES } from '../utils/canvasHelper';
 import { formatRecordingDuration, normalizeAudioMimeType } from '../utils/audioHelper';
+import { canUseAssistantMode } from '../utils/plans';
 
 export interface TextReferenceAttachment {
   name: string;
@@ -47,10 +49,12 @@ interface ChatComposerProps {
   textRef: TextReferenceAttachment | null;
   error: string | null;
   isStreaming: boolean;
+  isPro?: boolean;
   idToken?: string | null;
   menuPlacement?: 'up' | 'down';
   onChange: (val: string) => void;
   onAssistantModeChange: (mode: AssistantMode) => void;
+  onRequireUpgrade?: () => void;
   onAttachmentChange: (att: ChatAttachment | null) => void;
   onTextRefChange: (ref: TextReferenceAttachment | null) => void;
   onErrorChange: (err: string | null) => void;
@@ -237,10 +241,12 @@ export function ChatComposer({
   textRef,
   error,
   isStreaming,
+  isPro = false,
   idToken = null,
   menuPlacement = 'up',
   onChange,
   onAssistantModeChange,
+  onRequireUpgrade,
   onAttachmentChange,
   onTextRefChange,
   onErrorChange,
@@ -253,8 +259,11 @@ export function ChatComposer({
   const [isDragging, setIsDragging] = useState(false);
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
 
+  const effectiveDisplayMode: AssistantMode = canUseAssistantMode(assistantMode, isPro)
+    ? assistantMode
+    : 'auto';
   const activeModeOption =
-    MODE_OPTIONS.find((o) => o.id === assistantMode) ?? MODE_OPTIONS[0];
+    MODE_OPTIONS.find((o) => o.id === effectiveDisplayMode) ?? MODE_OPTIONS[0];
   const ActiveModeIcon = activeModeOption.icon;
 
   useEffect(() => {
@@ -835,7 +844,7 @@ export function ChatComposer({
                     ? 'Paste CSV data, attach a file, or ask for Excel formulas…'
                     : assistantMode === 'security'
                       ? 'Paste code, upload a PDF/file, or ask how to protect your website…'
-                      : assistantMode === 'deep'
+                      : assistantMode === 'deep' && isPro
                         ? 'Ask a deep Pro question, or paste an image (Ctrl+V)…'
                         : 'Ask anything in any language… (Ctrl+V image)'
         }
@@ -874,7 +883,7 @@ export function ChatComposer({
               aria-expanded={modeMenuOpen}
               aria-label={`AI mode: ${activeModeOption.label}`}
               className={`${
-                assistantMode === 'auto' ? 'btn-liquid-glass' : 'btn-hd-primary rounded-full'
+                effectiveDisplayMode === 'auto' ? 'btn-liquid-glass' : 'btn-hd-primary rounded-full'
               } h-8 sm:h-8.5 px-3 sm:px-3.5 text-[0.75rem] sm:text-[0.8rem] inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer shrink-0`}
             >
               <ActiveModeIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -898,34 +907,63 @@ export function ChatComposer({
                 <div className="grid grid-cols-3 gap-1">
                   {MODE_OPTIONS.filter((o) => o.group === 'core').map((option) => {
                     const Icon = option.icon;
-                    const selected = option.id === assistantMode;
-                    const shortHint =
-                      option.id === 'auto' ? 'Smart' : option.id === 'fast' ? 'Fast' : 'Deep';
+                    const isLocked = !canUseAssistantMode(option.id, isPro);
+                    const selected = !isLocked && option.id === effectiveDisplayMode;
+                    const shortHint = isLocked
+                      ? 'Upgrade'
+                      : option.id === 'auto'
+                        ? 'Smart'
+                        : option.id === 'fast'
+                          ? 'Fast'
+                          : 'Deep';
                     return (
                       <button
                         key={option.id}
                         type="button"
-                        role="menuitemradio"
-                        aria-checked={selected}
+                        role={isLocked ? 'menuitem' : 'menuitemradio'}
+                        aria-checked={isLocked ? undefined : selected}
+                        aria-label={
+                          isLocked
+                            ? `${option.label} mode (locked — Pro subscription required)`
+                            : `${option.label}: ${option.subtitle}`
+                        }
                         onClick={() => {
-                          onAssistantModeChange(option.id);
                           setModeMenuOpen(false);
+                          if (isLocked) {
+                            onRequireUpgrade?.();
+                            return;
+                          }
+                          onAssistantModeChange(option.id);
                         }}
-                        className={`rounded-xl px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-colors cursor-pointer border ${
+                        className={`relative rounded-xl px-2 py-1.5 flex flex-col items-center justify-center gap-0.5 text-center transition-colors cursor-pointer border ${
                           selected
                             ? 'bg-[#EEFBE3] border-[#8ED94A] text-[#1F2937]'
-                            : 'bg-[#F9FAFB]/70 border-transparent hover:bg-[#F3F4F6] text-[#1F2937]'
+                            : isLocked
+                              ? 'bg-[#FFFBEB] border-[#FDE68A] hover:bg-[#FEF3C7] text-[#92400E]'
+                              : 'bg-[#F9FAFB]/70 border-transparent hover:bg-[#F3F4F6] text-[#1F2937]'
                         }`}
                       >
+                        {isLocked && (
+                          <Lock
+                            className="w-3 h-3 text-[#B45309] absolute top-1.5 right-1.5"
+                            aria-hidden="true"
+                          />
+                        )}
                         <span
-                          className={`w-6.5 h-6.5 rounded-lg ${option.iconBg} ${option.iconText} flex items-center justify-center shrink-0`}
+                          className={`w-6.5 h-6.5 rounded-lg ${option.iconBg} ${option.iconText} flex items-center justify-center shrink-0 ${
+                            isLocked ? 'opacity-85' : ''
+                          }`}
                         >
                           <Icon className="w-3.5 h-3.5 stroke-[2.3]" aria-hidden="true" />
                         </span>
                         <span className="block text-[0.76rem] font-extrabold leading-tight">
                           {option.label}
                         </span>
-                        <span className="block text-[0.64rem] text-[#6B7280] leading-none">
+                        <span
+                          className={`block text-[0.64rem] leading-none ${
+                            isLocked ? 'text-[#B45309] font-bold' : 'text-[#6B7280]'
+                          }`}
+                        >
                           {shortHint}
                         </span>
                       </button>

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   amountsMatch,
+  canUseAssistantMode,
+  capThinkingLevelForTier,
   computeExtendedProExpiry,
   getPlanById,
   isAdminEmail,
@@ -55,4 +57,21 @@ test('amountsMatch compares currency amounts to the cent', () => {
   assert.equal(amountsMatch(6, '6.00'), true);
   assert.equal(amountsMatch(25, 24.99), false);
   assert.equal(amountsMatch(48, 'abc'), false);
+});
+
+test('canUseAssistantMode locks Pro (deep) mode strictly to Pro/Admin accounts', () => {
+  assert.equal(canUseAssistantMode('deep', false), false);
+  assert.equal(canUseAssistantMode('deep', true), true);
+  assert.equal(canUseAssistantMode('auto', false), true);
+  assert.equal(canUseAssistantMode('fast', false), true);
+  assert.equal(canUseAssistantMode('code', false), true);
+  assert.equal(canUseAssistantMode('security', false), true);
+});
+
+test('capThinkingLevelForTier caps high thinking to medium for non-Pro accounts', () => {
+  assert.equal(capThinkingLevelForTier('high', false), 'medium');
+  assert.equal(capThinkingLevelForTier('medium', false), 'medium');
+  assert.equal(capThinkingLevelForTier('low', false), 'low');
+  assert.equal(capThinkingLevelForTier('minimal', false), 'minimal');
+  assert.equal(capThinkingLevelForTier('high', true), 'high');
 });

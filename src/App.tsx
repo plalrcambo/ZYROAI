@@ -20,6 +20,7 @@ import {
 } from './utils/chatStorage';
 import { resolveEffectiveRequestMode } from './utils/chatMemory';
 import { isPraiseMessage } from './utils/textQuality';
+import { canUseAssistantMode } from './utils/plans';
 import zyroIcon from './assets/images/zyroai_site_icon_1798559063728.jpg';
 import { ZyroLogo } from './components/ZyroLogo';
 import { ChatSidebar } from './components/ChatSidebar';
@@ -127,6 +128,15 @@ export default function App() {
     };
   }, [firebaseUser, serverUser]);
 
+  const isPro = Boolean(currentUser?.isPro);
+
+  // Never leave a non-Pro account stuck in 'deep' (Pro) mode
+  useEffect(() => {
+    if (!isPro && assistantMode === 'deep') {
+      setAssistantMode('auto');
+    }
+  }, [isPro, assistantMode]);
+
   const handleKhmerFontChange = (nextFont: KhmerFontOption) => {
     setKhmerFont(nextFont);
     void saveFontPreference(nextFont);
@@ -232,7 +242,10 @@ export default function App() {
     setComposerError(null);
     setActiveId(id);
     const found = conversations.find((c) => c.id === id);
-    if (found) setAssistantMode(found.assistantMode ?? found.mode ?? 'auto');
+    if (found) {
+      const nextMode = found.assistantMode ?? found.mode ?? 'auto';
+      setAssistantMode(canUseAssistantMode(nextMode, isPro) ? nextMode : 'auto');
+    }
   };
 
   const handleDeleteChat = (id: string) => {
@@ -243,6 +256,10 @@ export default function App() {
   };
 
   const handleAssistantModeChange = (nextMode: AssistantMode) => {
+    if (!canUseAssistantMode(nextMode, isPro)) {
+      setProModalOpen(true);
+      return;
+    }
     setAssistantMode(nextMode);
   };
 
@@ -331,6 +348,10 @@ export default function App() {
       const contentType = response.headers.get('content-type') || '';
       if (!response.ok || !contentType.includes('text/event-stream')) {
         const errPayload = await response.json().catch(() => ({}));
+        if (response.status === 403 && errPayload?.code === 'pro_required') {
+          setAssistantMode('auto');
+          setProModalOpen(true);
+        }
         throw new Error(errPayload.error || 'Could not connect to ZYROAI. Please try again.');
       }
 
@@ -480,6 +501,12 @@ export default function App() {
       return;
     }
 
+    if (!canUseAssistantMode(assistantMode, isPro)) {
+      setAssistantMode('auto');
+      setProModalOpen(true);
+      return;
+    }
+
     setComposerError(null);
     const now = new Date().toISOString();
     const resolved = resolveEffectiveRequestMode(assistantMode, text);
@@ -544,30 +571,40 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     const truncated = [...activeConversation.messages.slice(0, idx), editedUserMsg];
-    const resolved = resolveEffectiveRequestMode(assistantMode, newText);
+    const safeMode: AssistantMode = canUseAssistantMode(assistantMode, isPro) ? assistantMode : 'auto';
+    if (safeMode !== assistantMode) {
+      setProModalOpen(true);
+      return;
+    }
+    const resolved = resolveEffectiveRequestMode(safeMode, newText);
     const nextConv: ChatConversation = {
       ...activeConversation,
       mode: resolved.mode,
-      assistantMode,
+      assistantMode: safeMode,
       lastInteractionId: undefined,
       title: idx === 0 ? buildConversationTitle(newText) : activeConversation.title,
     };
-    void runChatStream(nextConv, truncated, assistantMode, null);
+    void runChatStream(nextConv, truncated, safeMode, null);
   };
 
   const handleRegenerate = () => {
     if (!activeConversation || isStreaming) return;
+    const safeMode: AssistantMode = canUseAssistantMode(assistantMode, isPro) ? assistantMode : 'auto';
+    if (safeMode !== assistantMode) {
+      setProModalOpen(true);
+      return;
+    }
     const msgs = activeConversation.messages;
     const lastUserIdx = [...msgs].reverse().findIndex((m) => m.role === 'user');
     if (lastUserIdx === -1) return;
     const cutIdx = msgs.length - 1 - lastUserIdx;
     const kept = msgs.slice(0, cutIdx + 1);
     const lastUserText = msgs[cutIdx]?.content ?? '';
-    const resolved = resolveEffectiveRequestMode(assistantMode, lastUserText);
+    const resolved = resolveEffectiveRequestMode(safeMode, lastUserText);
     void runChatStream(
-      { ...activeConversation, mode: resolved.mode, assistantMode, lastInteractionId: undefined },
+      { ...activeConversation, mode: resolved.mode, assistantMode: safeMode, lastInteractionId: undefined },
       kept,
-      assistantMode,
+      safeMode,
       null
     );
   };
@@ -612,13 +649,19 @@ export default function App() {
       setAuthModalOpen(true);
       return;
     }
+    if (!canUseAssistantMode(targetMode, isPro)) {
+      setAssistantMode('auto');
+      setShowIntro(false);
+      setProModalOpen(true);
+      return;
+    }
     setAssistantMode(targetMode);
     setShowIntro(false);
   };
 
   const handleSignedInSuccess = () => {
     if (pendingEntryMode) {
-      setAssistantMode(pendingEntryMode);
+      setAssistantMode(canUseAssistantMode(pendingEntryMode, isPro) ? pendingEntryMode : 'auto');
       setPendingEntryMode(null);
       setShowIntro(false);
     }
@@ -755,10 +798,12 @@ export default function App() {
                   textRef={textRef}
                   error={composerError}
                   isStreaming={isStreaming}
+                  isPro={isPro}
                   idToken={idToken}
                   menuPlacement="down"
                   onChange={setDraft}
                   onAssistantModeChange={handleAssistantModeChange}
+                  onRequireUpgrade={() => setProModalOpen(true)}
                   onAttachmentChange={setAttachment}
                   onTextRefChange={setTextRef}
                   onErrorChange={setComposerError}
@@ -817,9 +862,11 @@ export default function App() {
                 textRef={textRef}
                 error={composerError}
                 isStreaming={isStreaming}
+                isPro={isPro}
                 idToken={idToken}
                 onChange={setDraft}
                 onAssistantModeChange={handleAssistantModeChange}
+                onRequireUpgrade={() => setProModalOpen(true)}
                 onAttachmentChange={setAttachment}
                 onTextRefChange={setTextRef}
                 onErrorChange={setComposerError}

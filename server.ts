@@ -58,6 +58,8 @@ import {
 import crypto from 'crypto';
 import { verifyMarkdownCodeBlocks } from './src/utils/codeVerify.ts';
 import {
+  canUseAssistantMode,
+  capThinkingLevelForTier,
   getPlanById,
   isAdminEmail,
   isProActive,
@@ -1586,6 +1588,14 @@ async function createApp() {
       : body.mode === 'deep'
         ? 'deep'
         : 'fast';
+    const isProUser = isProActive(authUser);
+    if (!canUseAssistantMode(requestedAssistantMode, isProUser)) {
+      res.status(403).json({
+        error: 'ZYROAI Pro subscription is required to use Pro mode. Please upgrade to continue.',
+        code: 'pro_required',
+      });
+      return;
+    }
     const rawMessages = Array.isArray(body.messages) ? body.messages : [];
     const previousInteractionId =
       typeof body.previousInteractionId === 'string' && body.previousInteractionId.trim()
@@ -1882,7 +1892,6 @@ async function createApp() {
                 }
           )
         );
-    const isProUser = isProActive(authUser);
     const isKhmerPrompt = /[\u1780-\u17FF]/.test(lastUserText);
 
     const mathCoachMode = !simpleGreeting && !isFocusedSkill && isMathHomeworkPrompt(lastUserText);
@@ -1966,18 +1975,21 @@ async function createApp() {
       needsPhoneticPrecision,
       hasAttachment: hasValidAttachment,
     });
-    // Verified Pro subscribers & Admins unlock deeper reasoning on complex tasks
-    let activeThinkingLevel: 'minimal' | 'low' | 'medium' | 'high' =
+    // Verified Pro subscribers & Admins unlock deeper reasoning on complex tasks;
+    // free accounts are strictly capped below 'high'.
+    let activeThinkingLevel: 'minimal' | 'low' | 'medium' | 'high' = capThinkingLevelForTier(
       isProUser &&
-      !simpleGreeting &&
-      (mode === 'deep' ||
-        specialty === 'security' ||
-        specialty === 'coding' ||
-        specialty === 'data' ||
-        hasValidAttachment ||
-        lastUserText.length >= 240)
+        !simpleGreeting &&
+        (mode === 'deep' ||
+          specialty === 'security' ||
+          specialty === 'coding' ||
+          specialty === 'data' ||
+          hasValidAttachment ||
+          lastUserText.length >= 240)
         ? 'high'
-        : effectiveThinkingLevel;
+        : effectiveThinkingLevel,
+      isProUser
+    );
 
     const runStreamPass = async (opts: {
       usePreviousId: boolean;
@@ -2294,11 +2306,23 @@ async function createApp() {
   });
 
   app.post('/api/solve', async (req: Request, res: Response) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in first to use ZYROAI.', code: 'auth_required' });
+      return;
+    }
     const body = req.body ?? {};
     const question = typeof body.question === 'string' ? body.question.trim() : '';
     const subject = typeof body.subject === 'string' ? body.subject : 'auto';
     const level = typeof body.level === 'string' ? body.level : 'high_school';
     const mode = body.mode === 'standard' ? 'standard' : 'deep';
+    if (!canUseAssistantMode(mode, isProActive(authUser))) {
+      res.status(403).json({
+        error: 'ZYROAI Pro subscription is required to use Pro mode. Please upgrade to continue.',
+        code: 'pro_required',
+      });
+      return;
+    }
     const rawUrls = typeof body.urls === 'string' ? body.urls : Array.isArray(body.urls) ? body.urls.join('\n') : '';
     const { valid: validUrls } = parseReferenceUrls(rawUrls);
 
