@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  createUserWithEmailAndPassword,
   onIdTokenChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   type User,
@@ -23,6 +27,7 @@ import {
 } from 'firebase/firestore';
 import {
   auth,
+  authPersistenceReady,
   db,
   googleProvider,
   handleFirestoreError,
@@ -37,11 +42,18 @@ interface FirebaseContextValue {
   idToken: string | null;
   profileFont: KhmerFontOption | null;
   authError: string | null;
+  authNotice: string | null;
+  pendingVerificationEmail: string | null;
   isSigningIn: boolean;
   signInWithGoogle: () => Promise<boolean>;
+  signInWithEmail: (email: string, password: string) => Promise<boolean>;
+  registerWithEmail: (email: string, password: string) => Promise<'verified' | 'verification_sent' | 'error'>;
+  resendVerificationEmail: () => Promise<void>;
+  checkEmailVerification: () => Promise<boolean>;
+  sendPasswordReset: (email: string) => Promise<void>;
   signOutUser: () => Promise<void>;
   saveFontPreference: (font: KhmerFontOption) => Promise<void>;
-  clearAuthError: () => void;
+  clearAuthMessages: () => void;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -64,25 +76,34 @@ function isValidKhmerFont(value: unknown): value is KhmerFontOption {
 
 function mapFirebaseAuthError(error: unknown): string {
   const code = (error as { code?: string })?.code ?? '';
-  if (code === 'auth/popup-closed-by-user') {
-    return 'Google sign-in popup was closed before finishing.';
+  switch (code) {
+    case 'auth/popup-closed-by-user':
+      return 'Google sign-in popup was closed before finishing.';
+    case 'auth/cancelled-popup-request':
+      return 'A Google sign-in window is already open. Please finish signing in there.';
+    case 'auth/popup-blocked':
+      return 'Your browser blocked the Google sign-in popup. Please allow popups and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not authorized for sign-in yet in Firebase Console.';
+    case 'auth/network-request-failed':
+      return 'Network error while contacting Google. Please check your connection and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Email/Password sign-in is not enabled yet in Firebase Console → Authentication → Sign-in method. Please enable it or use Continue with Google.';
+    case 'auth/invalid-email':
+      return 'Please enter a valid Gmail or email address.';
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+      return 'Incorrect email or password. Please check and try again.';
+    case 'auth/email-already-in-use':
+      return 'This email is already registered. Please switch to Sign In or use Continue with Google.';
+    case 'auth/weak-password':
+      return 'Password must be at least 6 characters (8+ recommended).';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Please wait a minute and try again.';
+    default:
+      return 'Could not complete sign in. Please try again.';
   }
-  if (code === 'auth/cancelled-popup-request') {
-    return 'A Google sign-in window is already open. Please finish signing in there.';
-  }
-  if (code === 'auth/popup-blocked') {
-    return 'Your browser blocked the Google sign-in popup. Please allow popups and try again.';
-  }
-  if (code === 'auth/unauthorized-domain') {
-    return 'This domain is not authorized for Google Sign-In yet in Firebase Console.';
-  }
-  if (code === 'auth/network-request-failed') {
-    return 'Network error while contacting Google. Please check your connection and try again.';
-  }
-  if (code === 'auth/operation-not-allowed') {
-    return 'Google Sign-In is not enabled in Firebase Authentication yet.';
-  }
-  return 'Could not sign in with Google. Please try again.';
 }
 
 function readLocalKhmerFont(): KhmerFontOption {
@@ -101,6 +122,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [idToken, setIdToken] = useState<string | null>(null);
   const [profileFont, setProfileFont] = useState<KhmerFontOption | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [pendingVerificationEmail, setPendingVerificationEmail] = useState<string | null>(null);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const syncedUidRef = useRef<string | null>(null);
 
@@ -149,7 +172,6 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch (err) {
-      // Only log/rethrow structured errors from getDoc if not already handled above
       if (err instanceof Error && err.message.startsWith('{"error":')) {
         throw err;
       }
@@ -157,65 +179,78 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    const unsubscribe = onIdTokenChanged(auth, async (user) => {
-      if (!user) {
-        syncedUidRef.current = null;
-        setFirebaseUser(null);
-        setIdToken(null);
-        setProfileFont(null);
-        setAuthReady(true);
-        return;
-      }
-
-      if (!user.email || !user.emailVerified) {
-        syncedUidRef.current = null;
-        setFirebaseUser(null);
-        setIdToken(null);
-        setProfileFont(null);
-        setAuthError('Only verified Google/Gmail accounts are allowed to sign in.');
-        setAuthReady(true);
-        void signOut(auth).catch(() => {});
-        return;
-      }
-
+  const activateVerifiedUser = useCallback(
+    async (user: User, forceRefreshToken = false): Promise<void> => {
+      const token = await user.getIdToken(forceRefreshToken);
+      setPendingVerificationEmail(null);
       setFirebaseUser(user);
-      try {
-        const token = await user.getIdToken();
-        setIdToken(token);
-      } catch {
-        setIdToken(null);
-      }
-
+      setIdToken(token);
       setAuthReady(true);
-
       if (syncedUidRef.current !== user.uid) {
         syncedUidRef.current = user.uid;
-        void syncUserProfile(user).catch(() => {
-          // Structured error already logged by handleFirestoreError; keep auth session usable
-        });
+        void syncUserProfile(user).catch(() => {});
       }
+    },
+    [syncUserProfile]
+  );
+
+  useEffect(() => {
+    let active = true;
+    let unsubscribe = () => {};
+
+    void authPersistenceReady.finally(() => {
+      if (!active) return;
+      unsubscribe = onIdTokenChanged(auth, async (user) => {
+        if (!active) return;
+        if (!user) {
+          syncedUidRef.current = null;
+          setFirebaseUser(null);
+          setIdToken(null);
+          setProfileFont(null);
+          setAuthReady(true);
+          return;
+        }
+
+        if (!user.email || !user.emailVerified) {
+          // Keep account registered in Firebase, but block app access until Gmail link is clicked
+          syncedUidRef.current = null;
+          setFirebaseUser(null);
+          setIdToken(null);
+          setProfileFont(null);
+          setPendingVerificationEmail(user.email ?? null);
+          setAuthReady(true);
+          return;
+        }
+
+        try {
+          await activateVerifiedUser(user, false);
+        } catch {
+          setIdToken(null);
+          setAuthReady(true);
+        }
+      });
     });
 
-    return () => unsubscribe();
-  }, [syncUserProfile]);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activateVerifiedUser]);
 
   const signInWithGoogle = useCallback(async (): Promise<boolean> => {
     setAuthError(null);
+    setAuthNotice(null);
     setIsSigningIn(true);
     try {
+      await authPersistenceReady;
       const result = await signInWithPopup(auth, googleProvider);
       const user = result.user;
       if (!user.email || !user.emailVerified) {
-        await signOut(auth).catch(() => {});
-        setAuthError('Only verified Google/Gmail accounts are allowed to sign in.');
+        setPendingVerificationEmail(user.email ?? null);
+        setAuthError('Please verify your Gmail address before entering ZYROAI.');
         return false;
       }
-      const token = await user.getIdToken(true);
-      setFirebaseUser(user);
-      setIdToken(token);
-      syncedUidRef.current = user.uid;
-      void syncUserProfile(user).catch(() => {});
+      await activateVerifiedUser(user, true);
       return true;
     } catch (err) {
       setAuthError(mapFirebaseAuthError(err));
@@ -223,10 +258,135 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsSigningIn(false);
     }
-  }, [syncUserProfile]);
+  }, [activateVerifiedUser]);
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string): Promise<boolean> => {
+      setAuthError(null);
+      setAuthNotice(null);
+      setIsSigningIn(true);
+      try {
+        await authPersistenceReady;
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+        await result.user.reload();
+        const freshUser = auth.currentUser ?? result.user;
+        if (!freshUser.email || !freshUser.emailVerified) {
+          setPendingVerificationEmail(freshUser.email ?? email.trim());
+          setAuthNotice(
+            'Your account is saved, but your Gmail is not verified yet. Please click the verification link in your inbox, then tap "I\'ve verified my email".'
+          );
+          return false;
+        }
+        await activateVerifiedUser(freshUser, true);
+        return true;
+      } catch (err) {
+        setAuthError(mapFirebaseAuthError(err));
+        return false;
+      } finally {
+        setIsSigningIn(false);
+      }
+    },
+    [activateVerifiedUser]
+  );
+
+  const registerWithEmail = useCallback(
+    async (email: string, password: string): Promise<'verified' | 'verification_sent' | 'error'> => {
+      setAuthError(null);
+      setAuthNotice(null);
+      setIsSigningIn(true);
+      try {
+        await authPersistenceReady;
+        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await sendEmailVerification(result.user);
+        setPendingVerificationEmail(result.user.email ?? email.trim());
+        setAuthNotice(
+          `We sent a verification link to ${result.user.email ?? email.trim()}. Open your Gmail inbox (check Spam too) and click the link to activate your account.`
+        );
+        return 'verification_sent';
+      } catch (err) {
+        setAuthError(mapFirebaseAuthError(err));
+        return 'error';
+      } finally {
+        setIsSigningIn(false);
+      }
+    },
+    []
+  );
+
+  const resendVerificationEmail = useCallback(async (): Promise<void> => {
+    setAuthError(null);
+    setAuthNotice(null);
+    const user = auth.currentUser;
+    if (!user) {
+      setAuthError('Please sign in first to resend the verification email.');
+      return;
+    }
+    setIsSigningIn(true);
+    try {
+      await sendEmailVerification(user);
+      setAuthNotice(
+        `A new verification email was sent to ${user.email}. Please check your inbox and Spam folder.`
+      );
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, []);
+
+  const checkEmailVerification = useCallback(async (): Promise<boolean> => {
+    setAuthError(null);
+    setAuthNotice(null);
+    const user = auth.currentUser;
+    if (!user) {
+      setAuthError('Please sign in first.');
+      return false;
+    }
+    setIsSigningIn(true);
+    try {
+      await user.reload();
+      const fresh = auth.currentUser ?? user;
+      if (!fresh.email || !fresh.emailVerified) {
+        setAuthError(
+          'Your email is still not verified yet. Please open the link sent to your Gmail inbox first.'
+        );
+        return false;
+      }
+      await activateVerifiedUser(fresh, true);
+      return true;
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+      return false;
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, [activateVerifiedUser]);
+
+  const sendPasswordReset = useCallback(async (email: string): Promise<void> => {
+    setAuthError(null);
+    setAuthNotice(null);
+    const trimmed = email.trim();
+    if (!trimmed) {
+      setAuthError('Enter your email address first, then click Forgot password.');
+      return;
+    }
+    setIsSigningIn(true);
+    try {
+      await sendPasswordResetEmail(auth, trimmed);
+      setAuthNotice(
+        `If an account exists for ${trimmed}, a password reset link has been sent to your inbox.`
+      );
+    } catch (err) {
+      setAuthError(mapFirebaseAuthError(err));
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, []);
 
   const signOutUser = useCallback(async (): Promise<void> => {
     setAuthError(null);
+    setAuthNotice(null);
+    setPendingVerificationEmail(null);
     syncedUidRef.current = null;
     await signOut(auth);
     setFirebaseUser(null);
@@ -257,7 +417,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     []
   );
 
-  const clearAuthError = useCallback(() => setAuthError(null), []);
+  const clearAuthMessages = useCallback(() => {
+    setAuthError(null);
+    setAuthNotice(null);
+  }, []);
 
   const value = useMemo<FirebaseContextValue>(
     () => ({
@@ -266,11 +429,18 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       idToken,
       profileFont,
       authError,
+      authNotice,
+      pendingVerificationEmail,
       isSigningIn,
       signInWithGoogle,
+      signInWithEmail,
+      registerWithEmail,
+      resendVerificationEmail,
+      checkEmailVerification,
+      sendPasswordReset,
       signOutUser,
       saveFontPreference,
-      clearAuthError,
+      clearAuthMessages,
     }),
     [
       authReady,
@@ -278,11 +448,18 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       idToken,
       profileFont,
       authError,
+      authNotice,
+      pendingVerificationEmail,
       isSigningIn,
       signInWithGoogle,
+      signInWithEmail,
+      registerWithEmail,
+      resendVerificationEmail,
+      checkEmailVerification,
+      sendPasswordReset,
       signOutUser,
       saveFontPreference,
-      clearAuthError,
+      clearAuthMessages,
     ]
   );
 

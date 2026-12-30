@@ -1,0 +1,31 @@
+{
+  "name": "ZYROAI – Smart Multilingual AI Assistant",
+  "short_name": "ZYROAI",
+  "description": "Chat, write, code, build quizzes, translate Khmer and English, analyze documents, and verify security with ZYROAI.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0284C7",
+  "orientation": "portrait-primary",
+  "lang": "en",
+  "categories": ["productivity", "education", "utilities"],
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "/assets/zyroai_icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

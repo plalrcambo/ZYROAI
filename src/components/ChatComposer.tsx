@@ -47,6 +47,7 @@ interface ChatComposerProps {
   textRef: TextReferenceAttachment | null;
   error: string | null;
   isStreaming: boolean;
+  idToken?: string | null;
   menuPlacement?: 'up' | 'down';
   onChange: (val: string) => void;
   onAssistantModeChange: (mode: AssistantMode) => void;
@@ -236,6 +237,7 @@ export function ChatComposer({
   textRef,
   error,
   isStreaming,
+  idToken = null,
   menuPlacement = 'up',
   onChange,
   onAssistantModeChange,
@@ -338,9 +340,13 @@ export function ChatComposer({
       const audioBase64 = await blobToBase64(blob);
       const mimeType = normalizeAudioMimeType(rawMimeType || blob.type || 'audio/webm');
 
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
       const response = await fetch('/api/transcribe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ audioBase64, mimeType }),
       });
 

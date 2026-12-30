@@ -38,17 +38,23 @@ const QUICK_PROMPTS = [
 ];
 
 export default function App() {
-  const [conversations, setConversations] = useState<ChatConversation[]>(() =>
-    loadConversationsFromStorage()
-  );
-  const [activeId, setActiveId] = useState<string | null>(() => {
-    const initial = loadConversationsFromStorage();
-    return initial[0]?.id ?? null;
-  });
+  const {
+    authReady,
+    firebaseUser,
+    idToken,
+    profileFont,
+    signOutUser,
+    saveFontPreference,
+  } = useFirebase();
+
+  const [conversations, setConversations] = useState<ChatConversation[]>([]);
+  const [loadedUid, setLoadedUid] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(() => {
     if (typeof window === 'undefined') return true;
     return !new URLSearchParams(window.location.search).has('autostart');
   });
+  const [pendingEntryMode, setPendingEntryMode] = useState<AssistantMode | null>(null);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
@@ -58,14 +64,6 @@ export default function App() {
   const [textRef, setTextRef] = useState<TextReferenceAttachment | null>(null);
   const [composerError, setComposerError] = useState<string | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
-
-  const {
-    firebaseUser,
-    idToken,
-    profileFont,
-    signOutUser,
-    saveFontPreference,
-  } = useFirebase();
 
   const [serverUser, setServerUser] = useState<AuthenticatedUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -143,13 +141,56 @@ export default function App() {
     }
   }, [khmerFont]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const currentUrl = `${window.location.origin}${window.location.pathname}`;
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = currentUrl;
+
+    let ogUrl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+    if (!ogUrl) {
+      ogUrl = document.createElement('meta');
+      ogUrl.setAttribute('property', 'og:url');
+      document.head.appendChild(ogUrl);
+    }
+    ogUrl.content = currentUrl;
+  }, []);
+
   const abortRef = useRef<AbortController | null>(null);
   const bottomAnchorRef = useRef<HTMLDivElement | null>(null);
 
+  const currentUserId = currentUser?.id ?? null;
+
+  // Load ONLY the authenticated user's conversations; wipe immediately when signed out
   useEffect(() => {
-    if (isStreaming) return;
-    saveConversationsToStorage(conversations);
-  }, [conversations, isStreaming]);
+    abortRef.current?.abort();
+    setIsStreaming(false);
+    if (!currentUserId) {
+      setConversations([]);
+      setActiveId(null);
+      setLoadedUid(null);
+      setDraft('');
+      setAttachment(null);
+      setTextRef(null);
+      setComposerError(null);
+      setMobileDrawerOpen(false);
+      return;
+    }
+    const userConvs = loadConversationsFromStorage(currentUserId);
+    setConversations(userConvs);
+    setActiveId(userConvs[0]?.id ?? null);
+    setLoadedUid(currentUserId);
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (isStreaming || !currentUserId || loadedUid !== currentUserId) return;
+    saveConversationsToStorage(conversations, currentUserId);
+  }, [conversations, isStreaming, currentUserId, loadedUid]);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeId) ?? null,
@@ -539,7 +580,19 @@ export default function App() {
   }, [messages]);
 
   const handleSignOut = () => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
     setServerUser(null);
+    setConversations([]);
+    setActiveId(null);
+    setLoadedUid(null);
+    setDraft('');
+    setAttachment(null);
+    setTextRef(null);
+    setComposerError(null);
+    setMobileDrawerOpen(false);
+    setPendingEntryMode(null);
+    setShowIntro(true);
     void signOutUser();
   };
 
@@ -548,24 +601,64 @@ export default function App() {
     setIsStreaming(false);
     setConversations([]);
     setActiveId(null);
-    saveConversationsToStorage([]);
+    if (currentUserId) {
+      saveConversationsToStorage([], currentUserId);
+    }
   };
 
-  if (showIntro) {
+  const requestEnterChat = (targetMode: AssistantMode = 'auto') => {
+    if (!currentUser) {
+      setPendingEntryMode(targetMode);
+      setAuthModalOpen(true);
+      return;
+    }
+    setAssistantMode(targetMode);
+    setShowIntro(false);
+  };
+
+  const handleSignedInSuccess = () => {
+    if (pendingEntryMode) {
+      setAssistantMode(pendingEntryMode);
+      setPendingEntryMode(null);
+      setShowIntro(false);
+    }
+  };
+
+  // Wait briefly for Firebase Auth persistence to restore the saved session (prevents false login flash)
+  if (!authReady) {
+    return (
+      <div className="min-h-[100dvh] w-full bg-pastel-ambient flex flex-col items-center justify-center gap-3 p-6">
+        <div className="w-16 h-16 rounded-[20px] overflow-hidden shadow-[0_14px_32px_rgba(2,132,199,0.28)] ring-2 ring-white/95">
+          <img
+            src={zyroIcon}
+            alt="ZYROAI"
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover scale-[1.52] select-none"
+          />
+        </div>
+        <p className="text-[0.88rem] font-semibold text-[#4B5563]">Loading ZYROAI…</p>
+      </div>
+    );
+  }
+
+  // Strict login gate: unauthenticated users ALWAYS stay on WelcomeIntro + AuthModal
+  if (showIntro || !currentUser) {
     return (
       <>
         <WelcomeIntro
-          onStartChat={() => setShowIntro(false)}
-          onStartCode={() => {
-            setShowIntro(false);
-            setAssistantMode('code');
-          }}
+          userEmail={currentUser?.email ?? null}
+          onStartChat={() => requestEnterChat('auto')}
+          onStartCode={() => requestEnterChat('code')}
           onOpenAuth={() => setAuthModalOpen(true)}
           onOpenUpgrade={() => setProModalOpen(true)}
         />
         <AuthModal
           open={authModalOpen}
-          onClose={() => setAuthModalOpen(false)}
+          onClose={() => {
+            setPendingEntryMode(null);
+            setAuthModalOpen(false);
+          }}
+          onSignedIn={handleSignedInSuccess}
         />
         <ProUpgradeModal
           open={proModalOpen}
@@ -662,6 +755,7 @@ export default function App() {
                   textRef={textRef}
                   error={composerError}
                   isStreaming={isStreaming}
+                  idToken={idToken}
                   menuPlacement="down"
                   onChange={setDraft}
                   onAssistantModeChange={handleAssistantModeChange}
@@ -723,6 +817,7 @@ export default function App() {
                 textRef={textRef}
                 error={composerError}
                 isStreaming={isStreaming}
+                idToken={idToken}
                 onChange={setDraft}
                 onAssistantModeChange={handleAssistantModeChange}
                 onAttachmentChange={setAttachment}

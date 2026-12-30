@@ -75,6 +75,12 @@ import { createDefaultPaymentStore, toPublicUser } from './src/server/paymentSto
 import { createKhqrWebhookHandler } from './src/server/khqrWebhook.ts';
 import { getApp, getApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import {
+  buildRobotsTxt,
+  buildSitemapXml,
+  injectAbsoluteSeoUrls,
+  resolveSiteOrigin,
+} from './src/utils/seo.ts';
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
@@ -1427,6 +1433,11 @@ async function createApp() {
   });
 
   app.post('/api/transcribe', async (req: Request, res: Response) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in first to use voice transcription.', code: 'auth_required' });
+      return;
+    }
     const body = req.body ?? {};
     const audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
     const rawMime = typeof body.mimeType === 'string' ? body.mimeType : 'audio/webm';
@@ -1551,6 +1562,11 @@ async function createApp() {
   });
 
   app.post('/api/chat', async (req: Request, res: Response) => {
+    const authUser = await resolveAuthenticatedUser(req);
+    if (!authUser) {
+      res.status(401).json({ error: 'Please sign in first to use ZYROAI.', code: 'auth_required' });
+      return;
+    }
     const body = req.body ?? {};
     const allowedModes: AssistantMode[] = [
       'auto',
@@ -1866,7 +1882,6 @@ async function createApp() {
                 }
           )
         );
-    const authUser = await resolveAuthenticatedUser(req);
     const isProUser = isProActive(authUser);
     const isKhmerPrompt = /[\u1780-\u17FF]/.test(lastUserText);
 
@@ -2635,6 +2650,28 @@ async function createApp() {
     }
   });
 
+  // SEO endpoints for Google, Microsoft Bing, and social link crawlers
+  const getRequestSiteOrigin = (req: Request): string | null =>
+    resolveSiteOrigin({
+      publicSiteUrl: process.env.PUBLIC_SITE_URL,
+      appUrl: process.env.APP_URL,
+      forwardedProto: req.get('x-forwarded-proto'),
+      host: req.get('host'),
+    });
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    res.type('text/plain').send(buildRobotsTxt(getRequestSiteOrigin(req)));
+  });
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    const origin = getRequestSiteOrigin(req);
+    if (!origin) {
+      res.status(404).type('text/plain').send('Site URL not configured');
+      return;
+    }
+    res.type('application/xml').send(buildSitemapXml(origin, new Date().toISOString()));
+  });
+
   // Mount Vite middleware in dev, or serve static dist in production
   const isProd =
     process.env.NODE_ENV === 'production' ||
@@ -2643,9 +2680,13 @@ async function createApp() {
       process.argv.includes('--prod'));
   if (isProd) {
     const distPath = path.join(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    const cachedIndexHtml = fs.readFileSync(path.join(distPath, 'index.html'), 'utf8');
+    app.get('/', (req: Request, res: Response) => {
+      res.type('text/html').send(injectAbsoluteSeoUrls(cachedIndexHtml, getRequestSiteOrigin(req)));
+    });
+    app.use(express.static(distPath, { index: false }));
+    app.get('*', (req: Request, res: Response) => {
+      res.type('text/html').send(injectAbsoluteSeoUrls(cachedIndexHtml, getRequestSiteOrigin(req)));
     });
   } else {
     const { createServer: createViteServer } = await import('vite');

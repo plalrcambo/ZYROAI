@@ -56,3 +56,11 @@ test('upsert, delete, and filter conversations work immutably', () => {
   assert.equal(removed.length, 1);
   assert.equal(removed[0].id, 'c1');
 });
+
+test('getChatStorageKey isolates histories per authenticated user and rejects empty IDs', async () => {
+  const { getChatStorageKey } = await import('./chatStorage');
+  assert.equal(getChatStorageKey(null), null);
+  assert.equal(getChatStorageKey(''), null);
+  assert.notEqual(getChatStorageKey('uid_user_a'), getChatStorageKey('uid_user_b'));
+  assert.equal(getChatStorageKey('uid-123_abc'), 'panyasiksa_chats_v2_uid-123_abc');
+});

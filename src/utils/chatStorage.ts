@@ -3,6 +3,13 @@ import type { ChatConversation, ResearchMode } from '../types';
 export const CHAT_STORAGE_KEY = 'panyasiksa_chats_v2';
 const MAX_CONVERSATIONS = 50;
 
+export function getChatStorageKey(userId?: string | null): string | null {
+  if (!userId || typeof userId !== 'string') return null;
+  const safeId = userId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!safeId) return null;
+  return `${CHAT_STORAGE_KEY}_${safeId}`;
+}
+
 export function createEmptyConversation(mode: ResearchMode = 'deep'): ChatConversation {
   const now = new Date().toISOString();
   return {
@@ -42,18 +49,25 @@ export function parseStoredConversations(rawJson: string | null): ChatConversati
   }
 }
 
-export function loadConversationsFromStorage(): ChatConversation[] {
+export function loadConversationsFromStorage(userId?: string | null): ChatConversation[] {
+  const key = getChatStorageKey(userId);
+  if (!key) return [];
   try {
-    return parseStoredConversations(window.localStorage.getItem(CHAT_STORAGE_KEY));
+    return parseStoredConversations(window.localStorage.getItem(key));
   } catch {
     return [];
   }
 }
 
-export function saveConversationsToStorage(conversations: ChatConversation[]): void {
+export function saveConversationsToStorage(
+  conversations: ChatConversation[],
+  userId?: string | null
+): void {
+  const key = getChatStorageKey(userId);
+  if (!key) return;
   try {
     const nonEmpty = conversations.filter((c) => c.messages.length > 0).slice(0, MAX_CONVERSATIONS);
-    window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(nonEmpty));
+    window.localStorage.setItem(key, JSON.stringify(nonEmpty));
   } catch {
     // Ignore storage quota issues gracefully
   }

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 
 interface WelcomeIntroProps {
+  userEmail?: string | null;
   onStartChat: () => void;
   onStartCode: () => void;
   onOpenAuth?: () => void;
@@ -49,6 +50,7 @@ const BENEFITS = [
 ];
 
 export function WelcomeIntro({
+  userEmail = null,
   onStartChat,
   onStartCode,
   onOpenAuth,
@@ -72,14 +74,20 @@ export function WelcomeIntro({
               <span>Pricing</span>
             </button>
           )}
-          {onOpenAuth && (
-            <button
-              type="button"
-              onClick={onOpenAuth}
-              className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[0.84rem] font-semibold text-[#1F2937] hover:text-[#216100] hover:bg-white/60 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <span>Sign In</span>
-            </button>
+          {userEmail ? (
+            <span className="hidden sm:inline-flex items-center h-9 px-3 text-[0.8rem] font-semibold text-[#0369A1] truncate max-w-[150px]">
+              {userEmail.split('@')[0]}
+            </span>
+          ) : (
+            onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="hidden sm:inline-flex items-center gap-1.5 h-9 px-4 rounded-full text-[0.84rem] font-semibold text-[#1F2937] hover:text-[#216100] hover:bg-white/60 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <span>Sign In</span>
+              </button>
+            )
           )}
           <button
             type="button"

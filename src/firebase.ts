@@ -1,5 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
@@ -31,9 +37,29 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export const app = initializeApp(firebaseConfig);
+const customAuthDomain =
+  typeof import.meta !== 'undefined' &&
+  typeof import.meta.env?.VITE_AUTH_DOMAIN === 'string' &&
+  import.meta.env.VITE_AUTH_DOMAIN.trim()
+    ? import.meta.env.VITE_AUTH_DOMAIN.trim()
+    : firebaseConfig.authDomain;
+
+export const app = initializeApp({
+  ...firebaseConfig,
+  authDomain: customAuthDomain,
+});
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Explicitly persist signed-in users across reloads & browser restarts
+export const authPersistenceReady: Promise<void> = setPersistence(
+  auth,
+  browserLocalPersistence
+).catch(() =>
+  setPersistence(auth, browserSessionPersistence).catch(() => {
+    // Fall back silently if browser blocks all storage (rare strict private mode)
+  })
+);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({
