@@ -283,7 +283,7 @@ export function ProUpgradeModal({
                     <p className="text-[0.8rem] text-[#6B7280] leading-[1.45]">
                       {user
                         ? `Linked to ${user.email}`
-                        : 'Google sign-in required to link your Pro subscription.'}
+                        : 'Sign in required to link your Pro subscription.'}
                     </p>
                   </>
                 )}

@@ -38,7 +38,7 @@ export function ProAvatar({
           {safePhoto ? (
             <img
               src={safePhoto}
-              alt="Google account avatar"
+              alt="Account avatar"
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
               className="w-full h-full object-cover"

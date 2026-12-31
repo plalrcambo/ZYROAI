@@ -177,7 +177,7 @@ export function ChatSidebar({
                   className="mt-1 w-full h-9 px-3 rounded-xl border border-[#D1D5DB] bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[0.82rem] font-bold text-[#0F172A] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
-                  <span>Sign in with Google</span>
+                  <span>Sign In</span>
                 </button>
               )}
 

@@ -29,7 +29,32 @@ import { ChatComposer, type TextReferenceAttachment } from './components/ChatCom
 import { WelcomeIntro } from './components/WelcomeIntro';
 import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
 import { ProUpgradeModal } from './components/ProUpgradeModal';
-import { useFirebase, type KhmerFontOption } from './components/FirebaseProvider';
+import type { KhmerFontOption } from './components/FirebaseProvider';
+
+const SESSION_TOKEN_KEY = 'zyroai_session_token';
+
+function readStoredSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_TOKEN_KEY);
+    return raw && raw.trim() ? raw.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSessionToken(token: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (token) {
+      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+    } else {
+      window.localStorage.removeItem(SESSION_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage errors in strict private mode
+  }
+}
 
 const QUICK_PROMPTS = [
   'Write a clean TypeScript debounce hook with unit tests',
@@ -39,14 +64,8 @@ const QUICK_PROMPTS = [
 ];
 
 export default function App() {
-  const {
-    authReady,
-    firebaseUser,
-    idToken,
-    profileFont,
-    signOutUser,
-    saveFontPreference,
-  } = useFirebase();
+  const [authReady, setAuthReady] = useState(false);
+  const [sessionToken, setSessionToken] = useState<string | null>(() => readStoredSessionToken());
 
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [loadedUid, setLoadedUid] = useState<string | null>(null);
@@ -75,59 +94,48 @@ export default function App() {
     return saved === 'kantumruy' || saved === 'noto-khmer' ? saved : 'google-sans';
   });
 
-  // Fetch verified server user record (Pro/Admin status) whenever Firebase ID token changes
+  // Restore saved email/password session automatically across reloads & returning visits
   useEffect(() => {
-    if (!idToken) {
+    const token = sessionToken;
+    if (!token) {
       setServerUser(null);
+      setAuthReady(true);
       return;
     }
     let cancelled = false;
     fetch('/api/me', {
-      headers: { Authorization: `Bearer ${idToken}` },
+      headers: { Authorization: `Bearer ${token}` },
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { user?: AuthenticatedUser } | null) => {
+      .then(async (res) => {
+        if (res.status === 401) {
+          if (!cancelled) {
+            writeStoredSessionToken(null);
+            setSessionToken(null);
+            setServerUser(null);
+          }
+          return null;
+        }
+        return res.ok ? ((await res.json()) as { user?: AuthenticatedUser }) : null;
+      })
+      .then((data) => {
         if (!cancelled && data?.user) {
           setServerUser(data.user);
         }
       })
       .catch(() => {
-        // Keep Firebase user info visible even on transient network hiccup
+        // Keep stored token on transient network error
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setAuthReady(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [idToken]);
+  }, [sessionToken]);
 
-  // Sync Khmer font preference read from Firestore on sign-in
-  useEffect(() => {
-    if (profileFont) {
-      setKhmerFont(profileFont);
-    }
-  }, [profileFont]);
-
-  const currentUser = useMemo<AuthenticatedUser | null>(() => {
-    if (!firebaseUser || !firebaseUser.email || !firebaseUser.emailVerified) {
-      return null;
-    }
-    if (serverUser) {
-      return {
-        ...serverUser,
-        displayName: firebaseUser.displayName ?? serverUser.displayName ?? null,
-        photoURL: firebaseUser.photoURL ?? serverUser.photoURL ?? null,
-      };
-    }
-    return {
-      id: firebaseUser.uid,
-      email: firebaseUser.email,
-      isAdmin: false,
-      isPro: false,
-      proExpiresAt: null,
-      displayName: firebaseUser.displayName ?? null,
-      photoURL: firebaseUser.photoURL ?? null,
-    };
-  }, [firebaseUser, serverUser]);
-
+  const currentUser = serverUser;
   const isPro = Boolean(currentUser?.isPro);
 
   // Never leave a non-Pro account stuck in 'deep' (Pro) mode
@@ -139,7 +147,6 @@ export default function App() {
 
   const handleKhmerFontChange = (nextFont: KhmerFontOption) => {
     setKhmerFont(nextFont);
-    void saveFontPreference(nextFont);
   };
 
   useEffect(() => {
@@ -322,8 +329,8 @@ export default function App() {
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (idToken) {
-        headers.Authorization = `Bearer ${idToken}`;
+      if (sessionToken) {
+        headers.Authorization = `Bearer ${sessionToken}`;
       }
       const response = await fetch('/api/chat', {
         method: 'POST',
@@ -618,6 +625,9 @@ export default function App() {
 
   const handleSignOut = () => {
     abortRef.current?.abort();
+    const tokenToRevoke = sessionToken;
+    writeStoredSessionToken(null);
+    setSessionToken(null);
     setIsStreaming(false);
     setServerUser(null);
     setConversations([]);
@@ -630,7 +640,12 @@ export default function App() {
     setMobileDrawerOpen(false);
     setPendingEntryMode(null);
     setShowIntro(true);
-    void signOutUser();
+    if (tokenToRevoke) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tokenToRevoke}` },
+      }).catch(() => {});
+    }
   };
 
   const handleClearAllChats = () => {
@@ -659,9 +674,13 @@ export default function App() {
     setShowIntro(false);
   };
 
-  const handleSignedInSuccess = () => {
+  const handleAuthenticated = (user: AuthenticatedUser, token: string) => {
+    writeStoredSessionToken(token);
+    setSessionToken(token);
+    setServerUser(user);
+    const userIsPro = Boolean(user.isPro);
     if (pendingEntryMode) {
-      setAssistantMode(canUseAssistantMode(pendingEntryMode, isPro) ? pendingEntryMode : 'auto');
+      setAssistantMode(canUseAssistantMode(pendingEntryMode, userIsPro) ? pendingEntryMode : 'auto');
       setPendingEntryMode(null);
       setShowIntro(false);
     }
@@ -701,12 +720,12 @@ export default function App() {
             setPendingEntryMode(null);
             setAuthModalOpen(false);
           }}
-          onSignedIn={handleSignedInSuccess}
+          onAuthenticated={handleAuthenticated}
         />
         <ProUpgradeModal
           open={proModalOpen}
           user={currentUser}
-          token={idToken}
+          token={sessionToken}
           onClose={() => setProModalOpen(false)}
           onRequireLogin={() => setAuthModalOpen(true)}
           onUserUpdated={setServerUser}
@@ -799,7 +818,7 @@ export default function App() {
                   error={composerError}
                   isStreaming={isStreaming}
                   isPro={isPro}
-                  idToken={idToken}
+                  idToken={sessionToken}
                   menuPlacement="down"
                   onChange={setDraft}
                   onAssistantModeChange={handleAssistantModeChange}
@@ -863,7 +882,7 @@ export default function App() {
                 error={composerError}
                 isStreaming={isStreaming}
                 isPro={isPro}
-                idToken={idToken}
+                idToken={sessionToken}
                 onChange={setDraft}
                 onAssistantModeChange={handleAssistantModeChange}
                 onRequireUpgrade={() => setProModalOpen(true)}
@@ -884,11 +903,12 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={handleAuthenticated}
       />
       <ProUpgradeModal
         open={proModalOpen}
         user={currentUser}
-        token={idToken}
+        token={sessionToken}
         onClose={() => setProModalOpen(false)}
         onRequireLogin={() => setAuthModalOpen(true)}
         onUserUpdated={setServerUser}

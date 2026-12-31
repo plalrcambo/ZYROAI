@@ -1231,9 +1231,41 @@ async function createApp() {
     return '';
   };
 
+  const authRateWindowMs = 10 * 60 * 1000;
+  const authRateMaxAttempts = 25;
+  const authAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
+
+  const checkAuthRateLimit = (req: Request): boolean => {
+    const ip =
+      String(req.get('x-forwarded-for') ?? '')
+        .split(',')[0]
+        .trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const now = Date.now();
+    const record = authAttemptsByIp.get(ip);
+    if (!record || record.resetAt <= now) {
+      authAttemptsByIp.set(ip, { count: 1, resetAt: now + authRateWindowMs });
+      return true;
+    }
+    if (record.count >= authRateMaxAttempts) {
+      return false;
+    }
+    record.count += 1;
+    return true;
+  };
+
   const resolveAuthenticatedUser = async (req: Request) => {
     const token = extractBearerToken(req);
     if (!token) return null;
+
+    // 1. Primary: persistent server-side email/password session token
+    const sessionUser = await paymentStore.getUserBySessionToken(token);
+    if (sessionUser) {
+      return sessionUser;
+    }
+
+    // 2. Fallback: existing verified Firebase ID token if still active
     if (!firebaseAdminApp) return null;
     try {
       const decoded = await getAdminAuth(firebaseAdminApp).verifyIdToken(token);
@@ -1263,21 +1295,86 @@ async function createApp() {
     });
   });
 
-  app.post('/api/auth/register', (_req: Request, res: Response) => {
-    res.status(403).json({
-      error: 'Please sign in with your verified Google account.',
-      code: 'google_signin_required',
-    });
+  app.post('/api/auth/register', async (req: Request, res: Response) => {
+    if (!checkAuthRateLimit(req)) {
+      res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+      return;
+    }
+    const email = normalizeEmail(typeof req.body?.email === 'string' ? req.body.email : '');
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Please enter a valid Gmail or email address.' });
+      return;
+    }
+    if (password.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      return;
+    }
+    if (password.length > 128) {
+      res.status(400).json({ error: 'Password is too long.' });
+      return;
+    }
+
+    try {
+      const user = await paymentStore.createUser(email, password);
+      const { token } = await paymentStore.createSession(user.id, 90);
+      res.status(201).json({ token, user: toPublicUser(user) });
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'email_exists') {
+        res.status(409).json({
+          error: 'This email is already registered. Please enter your password to sign in.',
+          code: 'email_exists',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'Could not create your account. Please try again.' });
+    }
   });
 
-  app.post('/api/auth/login', (_req: Request, res: Response) => {
-    res.status(403).json({
-      error: 'Please sign in with your verified Google account.',
-      code: 'google_signin_required',
-    });
+  app.post('/api/auth/login', async (req: Request, res: Response) => {
+    if (!checkAuthRateLimit(req)) {
+      res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+      return;
+    }
+    const email = normalizeEmail(typeof req.body?.email === 'string' ? req.body.email : '');
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!isValidEmail(email)) {
+      res.status(400).json({ error: 'Please enter a valid Gmail or email address.' });
+      return;
+    }
+    if (!password) {
+      res.status(400).json({ error: 'Please enter your password.' });
+      return;
+    }
+
+    const existing = await paymentStore.getUserByEmail(email);
+    if (!existing) {
+      res.status(404).json({
+        error: 'No account found for this email yet. Switch to Create Account to register.',
+        code: 'account_not_found',
+      });
+      return;
+    }
+
+    const verified = await paymentStore.verifyUserCredentials(email, password);
+    if (!verified) {
+      res.status(401).json({
+        error: 'Incorrect password. Please check your password and try again.',
+        code: 'invalid_password',
+      });
+      return;
+    }
+
+    const { token } = await paymentStore.createSession(verified.id, 90);
+    res.json({ token, user: toPublicUser(verified) });
   });
 
-  app.post('/api/auth/logout', (_req: Request, res: Response) => {
+  app.post('/api/auth/logout', async (req: Request, res: Response) => {
+    const token = extractBearerToken(req);
+    if (token) {
+      await paymentStore.deleteSession(token);
+    }
     res.json({ ok: true });
   });
 
