@@ -8,6 +8,7 @@ import {
   isDocumentTaskPrompt,
   isLogoDesignPrompt,
   isSimpleGreeting,
+  isWebsiteBuildPrompt,
   resolveEffectiveRequestMode,
   resolveChatModelTier,
   resolveThinkingLevel,
@@ -303,5 +304,29 @@ test('map drawing routes to paper diagram engine and document intent detects rep
   assert.equal(isDocumentTaskPrompt('Create a proposal document for our app'), true);
   assert.equal(isDocumentTaskPrompt('Edit this report to be shorter'), true);
   assert.equal(isDocumentTaskPrompt('សួរស្តីបង'), false);
+});
+
+test('isWebsiteBuildPrompt detects real Khmer and English website building requests', () => {
+  assert.equal(isWebsiteBuildPrompt('បង្កើតវេបសាយហាងកាហ្វេស្អាតមួយ'), true);
+  assert.equal(isWebsiteBuildPrompt('ធ្វើវេបសាយលក់ទំនិញអនឡាញ'), true);
+  assert.equal(isWebsiteBuildPrompt('Build a responsive landing page for my coffee shop'), true);
+  assert.equal(isWebsiteBuildPrompt('Create an interactive portfolio website'), true);
+  assert.equal(isWebsiteBuildPrompt('សួរស្តីបង'), false);
+  assert.equal(
+    resolveThinkingLevel({
+      text: 'បង្កើតវេបសាយហាងកាហ្វេ',
+      mode: 'fast',
+      specialty: 'coding',
+    }),
+    'medium'
+  );
+  assert.equal(
+    resolveThinkingLevel({
+      text: 'Build a modern e-commerce website',
+      mode: 'deep',
+      specialty: 'coding',
+    }),
+    'high'
+  );
 });
 

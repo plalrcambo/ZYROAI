@@ -54,6 +54,9 @@ const SECURITY_INTENT_REGEX =
 const CODING_INTENT_REGEX =
   /(សរសេរ\s*កូដ|កែ\s*កូដ|បង្កើត\s*កម្មវិធី|បង្កើត\s*app|បង្កើត\s*វេបសាយ|បង្កើត\s*គេហទំព័រ|ធ្វើ\s*វេបសាយ|python|javascript|typescript|react|html|css|sql|java|c\+\+|php|node\.?js|algorithm|debug|refactor|function|api|script|code|bug\b|error\b)/i;
 
+const WEBSITE_BUILD_INTENT_REGEX =
+  /(បង្កើត\s*(?:វេបសាយ|គេហទំព័រ|ហាង\s*អនឡាញ|landing\s*page|portfolio|dashboard)|ធ្វើ\s*(?:វេបសាយ|គេហទំព័រ|landing\s*page|web\s*app)|សរសេរ\s*(?:វេបសាយ|គេហទំព័រ|html)|រចនា\s*(?:វេបសាយ|គេហទំព័រ)|(?:build|create|make|design|code|generate)\s+(?:a|an|me\s+a|my|the)?\s*(?:modern\s+|real\s+|complete\s+|full\s+|beautiful\s+|responsive\s+|interactive\s+)?(?:website|web\s*site|web\s*app|webapp|landing\s*page|portfolio(?:\s+site)?|e-?commerce(?:\s+(?:site|store|website))?|online\s+store|dashboard|homepage|home\s+page|restaurant\s+site|coffee\s+shop\s+site|business\s+site|html\s+page))/i;
+
 const STUDY_INTENT_REGEX =
   /(មេរៀន|ដោះស្រាយ\s*លំហាត់|លំហាត់|ពន្យល់\s*មេរៀន|ពន្យល់|សិក្សា|រៀន|រូបមន្ត|អាំងតេក្រាល|ដេរីវេ|សមីការ|គណិត|រូបវិទ្យា|គីមី|ជីវវិទ្យា|រស្មីសំយោគ|អក្សរសាស្ត្រ|lesson|homework|solve|explain|formula|math|physics|chemistry|biology|study)/i;
 
@@ -157,11 +160,13 @@ export function resolveThinkingLevel(opts: {
   if (opts.specialty === 'coding') {
     if (
       len >= LONG_PROMPT_CHAR_THRESHOLD ||
-      (opts.mode === 'deep' && COMPLEX_CODE_REGEX.test(clean))
+      (opts.mode === 'deep' && (COMPLEX_CODE_REGEX.test(clean) || WEBSITE_BUILD_INTENT_REGEX.test(clean)))
     ) {
       return 'high';
     }
-    return opts.mode === 'deep' || len >= 240 || opts.hasAttachment ? 'medium' : 'low';
+    return opts.mode === 'deep' || WEBSITE_BUILD_INTENT_REGEX.test(clean) || len >= 240 || opts.hasAttachment
+      ? 'medium'
+      : 'low';
   }
 
   if (
@@ -252,6 +257,15 @@ export function isDocumentTaskPrompt(text: string): boolean {
   const clean = (text ?? '').trim();
   if (!clean) return false;
   return DOCUMENT_TASK_REGEX.test(clean);
+}
+
+/**
+ * Detects requests to design or build a complete real website, landing page, portfolio, store, or web app.
+ */
+export function isWebsiteBuildPrompt(text: string): boolean {
+  const clean = (text ?? '').trim();
+  if (!clean) return false;
+  return WEBSITE_BUILD_INTENT_REGEX.test(clean);
 }
 
 /**

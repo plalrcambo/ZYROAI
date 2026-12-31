@@ -14,15 +14,23 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Code2,
   Copy,
+  Download,
+  Eye,
   Info,
+  Maximize2,
+  Monitor,
   ShieldAlert,
   ShieldCheck,
+  Smartphone,
+  X,
 } from 'lucide-react';
 import { detectCodeTheme, tokenizeCodeLines } from '../utils/codeHighlight';
 import { sanitizeSafeUrl } from '../utils/solutionParser';
 import { detectCalloutTone } from '../utils/textQuality';
 import { sanitizeMathKhmerOverlap } from '../utils/tutorFlow';
+import { buildPreviewDocument, isPreviewableWebCode } from '../utils/websitePreview';
 
 interface MathMarkdownProps {
   content: string;
@@ -259,11 +267,19 @@ function CodeBlockCard({
   securityContext?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
+  const [viewMode, setViewMode] = useState<'code' | 'preview'>('code');
+  const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
+
   const rawLang = detectRawCodeLanguage(children);
   const language = rawLang ? (LANGUAGE_LABELS[rawLang] ?? rawLang.toUpperCase()) : 'Code';
   const rawCode = extractPlainText(children).replace(/\n$/, '');
   const theme = detectCodeTheme(rawCode, rawLang, securityContext);
   const lines = tokenizeCodeLines(rawCode, rawLang);
+  const canPreview = isPreviewableWebCode(rawLang, rawCode);
+  const previewSrcDoc = canPreview && (viewMode === 'preview' || fullscreenOpen)
+    ? buildPreviewDocument(rawLang, rawCode)
+    : '';
 
   const handleCopy = async () => {
     try {
@@ -275,6 +291,21 @@ function CodeBlockCard({
     }
   };
 
+  const handleDownload = () => {
+    const ext = rawLang === 'svg' ? 'svg' : 'html';
+    const mime = ext === 'svg' ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
+    const content = ext === 'svg' ? rawCode : buildPreviewDocument(rawLang, rawCode);
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = ext === 'svg' ? 'zyroai-artwork.svg' : 'index.html';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const editorClass =
     theme === 'security'
       ? 'zyro-editor zyro-editor-security'
@@ -283,66 +314,145 @@ function CodeBlockCard({
         : 'zyro-editor';
 
   return (
-    <div className={editorClass} data-code-theme={theme}>
-      <div className="zyro-editor-bar">
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0" aria-hidden="true">
-            <span className="zyro-dot bg-[#FF5F57]" />
-            <span className="zyro-dot bg-[#FEBC2E]" />
-            <span className="zyro-dot bg-[#28C840]" />
+    <>
+      <div className={editorClass} data-code-theme={theme}>
+        <div className="zyro-editor-bar flex-wrap gap-y-1.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 overflow-hidden">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0" aria-hidden="true">
+              <span className="zyro-dot bg-[#FF5F57]" />
+              <span className="zyro-dot bg-[#FEBC2E]" />
+              <span className="zyro-dot bg-[#28C840]" />
+            </div>
+            <span className="inline-flex items-center rounded-md bg-white/14 border border-white/22 px-1.5 sm:px-2 py-0.5 text-[0.65rem] sm:text-[0.68rem] font-bold tracking-wide text-[#F0F9FF] shrink-0">
+              {language}
+            </span>
+            {theme === 'security' && (
+              <span
+                className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/25 border border-[#6EE7B7]/65 px-1.5 sm:px-2 py-0.5 text-[0.62rem] sm:text-[0.66rem] font-extrabold tracking-wider text-[#A7F3D0] shrink-0"
+                title="Hardened security code"
+              >
+                <ShieldCheck className="w-3 h-3 text-[#4ADE80]" aria-hidden="true" />
+                <span className="hidden sm:inline">HARDENED</span>
+                <span className="sm:hidden">SAFE</span>
+              </span>
+            )}
+            {theme === 'vulnerable' && (
+              <span
+                className="inline-flex items-center gap-1 rounded-md bg-[#F43F5E]/28 border border-[#FDA4AF]/65 px-1.5 sm:px-2 py-0.5 text-[0.62rem] sm:text-[0.66rem] font-extrabold tracking-wider text-[#FFE4E6] shrink-0"
+                title="Vulnerable pattern — do not deploy"
+              >
+                <ShieldAlert className="w-3 h-3 text-[#FB7185]" aria-hidden="true" />
+                <span>RISK</span>
+              </span>
+            )}
           </div>
-          <span className="inline-flex items-center rounded-md bg-white/14 border border-white/22 px-1.5 sm:px-2 py-0.5 text-[0.65rem] sm:text-[0.68rem] font-bold tracking-wide text-[#F0F9FF] shrink-0">
-            {language}
-          </span>
-          {theme === 'security' && (
-            <span
-              className="inline-flex items-center gap-1 rounded-md bg-[#10B981]/25 border border-[#6EE7B7]/65 px-1.5 sm:px-2 py-0.5 text-[0.62rem] sm:text-[0.66rem] font-extrabold tracking-wider text-[#A7F3D0] shrink-0"
-              title="Hardened security code"
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canPreview && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setViewMode((prev) => (prev === 'preview' ? 'code' : 'preview'))}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 sm:px-2.5 py-1 text-[0.68rem] sm:text-[0.72rem] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                    viewMode === 'preview'
+                      ? 'bg-[#58CC02] border-[#8ED94A] text-white'
+                      : 'bg-white/16 hover:bg-white/26 border-white/28 text-white'
+                  }`}
+                >
+                  {viewMode === 'preview' ? (
+                    <>
+                      <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Code</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Live Preview</span>
+                    </>
+                  )}
+                </button>
+                {viewMode === 'preview' && (
+                  <button
+                    type="button"
+                    onClick={() => setViewport((prev) => (prev === 'desktop' ? 'mobile' : 'desktop'))}
+                    aria-label={viewport === 'desktop' ? 'Switch to mobile preview' : 'Switch to desktop preview'}
+                    title={viewport === 'desktop' ? 'Mobile view' : 'Desktop view'}
+                    className="inline-flex items-center justify-center rounded-lg bg-white/12 hover:bg-white/22 border border-white/22 p-1 text-[#F0F9FF] cursor-pointer"
+                  >
+                    {viewport === 'desktop' ? (
+                      <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setFullscreenOpen(true)}
+                  aria-label="Open fullscreen website preview"
+                  title="Fullscreen preview"
+                  className="inline-flex items-center justify-center rounded-lg bg-white/12 hover:bg-white/22 border border-white/22 p-1 text-[#F0F9FF] cursor-pointer"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  aria-label={`Download ${rawLang === 'svg' ? 'SVG' : 'HTML file'}`}
+                  title={rawLang === 'svg' ? 'Download SVG' : 'Download index.html'}
+                  className="inline-flex items-center justify-center rounded-lg bg-white/12 hover:bg-white/22 border border-white/22 p-1 text-[#F0F9FF] cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={handleCopy}
+              aria-label={copied ? 'Code copied' : 'Copy code'}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/22 px-2 sm:px-2.5 py-1 text-[0.68rem] sm:text-[0.72rem] font-semibold text-[#F0F9FF] hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
-              <ShieldCheck className="w-3 h-3 text-[#4ADE80]" aria-hidden="true" />
-              <span className="hidden sm:inline">HARDENED</span>
-              <span className="sm:hidden">SAFE</span>
-            </span>
-          )}
-          {theme === 'vulnerable' && (
-            <span
-              className="inline-flex items-center gap-1 rounded-md bg-[#F43F5E]/28 border border-[#FDA4AF]/65 px-1.5 sm:px-2 py-0.5 text-[0.62rem] sm:text-[0.66rem] font-extrabold tracking-wider text-[#FFE4E6] shrink-0"
-              title="Vulnerable pattern — do not deploy"
-            >
-              <ShieldAlert className="w-3 h-3 text-[#FB7185]" aria-hidden="true" />
-              <span>RISK</span>
-            </span>
-          )}
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-[#4ADE80]" aria-hidden="true" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span className={theme !== 'default' || canPreview ? 'hidden sm:inline' : ''}>
+                {copied ? 'Copied' : 'Copy'}
+              </span>
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={handleCopy}
-          aria-label={copied ? 'Code copied' : 'Copy code'}
-          className="inline-flex items-center gap-1 rounded-lg bg-white/12 hover:bg-white/22 border border-white/22 px-2 sm:px-2.5 py-1 text-[0.68rem] sm:text-[0.72rem] font-semibold text-[#F0F9FF] hover:text-white transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          {copied ? (
-            <Check className="w-3.5 h-3.5 text-[#4ADE80]" aria-hidden="true" />
-          ) : (
-            <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-          )}
-          <span className={theme !== 'default' ? 'hidden sm:inline' : ''}>
-            {copied ? 'Copied' : 'Copy'}
-          </span>
-        </button>
-      </div>
-      <div className="zyro-editor-scroll">
-        <pre className="zyro-code-pre">
-          <code className={rawLang ? `language-${rawLang}` : undefined}>
-            <span className="zyro-editor-table">
-              {lines.map((lineTokens, lineIdx) => (
-                <span key={lineIdx} className="zyro-editor-row">
-                  <span className="zyro-editor-ln" aria-hidden="true">
-                    {lineIdx + 1}
-                  </span>
-                  <span className="zyro-editor-code">
-                    {lineTokens.length === 0
-                      ? '\u200B'
-                      : lineTokens.map((tok, tokIdx) => (
+
+        {canPreview && viewMode === 'preview' ? (
+          <div className="bg-[#EEF2F6] p-2 sm:p-3 flex justify-center">
+            <div
+              className={`bg-white rounded-xl overflow-hidden shadow-md border border-[#CBD5E1] transition-all duration-200 ${
+                viewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full'
+              }`}
+            >
+              <iframe
+                title="ZYROAI Live Website Preview"
+                sandbox="allow-scripts allow-forms"
+                srcDoc={previewSrcDoc}
+                className="w-full h-[460px] sm:h-[520px] border-0 bg-white block"
+              />
+            </div>
+          </div>
+        ) : (
+          <div className="zyro-editor-scroll">
+            <pre className="zyro-code-pre">
+              <code className={rawLang ? `language-${rawLang}` : undefined}>
+                <span className="zyro-editor-table">
+                  {lines.map((lineTokens, lineIdx) => (
+                    <span key={lineIdx} className="zyro-editor-row">
+                      <span className="zyro-editor-ln" aria-hidden="true">
+                        {lineIdx + 1}
+                      </span>
+                      <span className="zyro-editor-code">
+                        {lineTokens.length === 0
+                          ? '\u200B'
+                          : lineTokens.map((tok, tokIdx) => (
                           <span key={tokIdx} className={`zyro-tok-${tok.type}`}>
                             {tok.value}
                           </span>
@@ -354,7 +464,86 @@ function CodeBlockCard({
           </code>
         </pre>
       </div>
-    </div>
+        )}
+      </div>
+
+      {canPreview && fullscreenOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-[#0F172A]/70 flex flex-col p-2 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen website preview"
+          onClick={() => setFullscreenOpen(false)}
+        >
+          <div
+            className="flex-1 min-h-0 flex flex-col bg-white rounded-2xl overflow-hidden shadow-2xl border border-[#CBD5E1]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-12 shrink-0 px-3 sm:px-4 bg-[#0F172A] text-white flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-[0.82rem] font-bold truncate">
+                  ZYROAI Website Preview ({language})
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setViewport('desktop')}
+                  aria-label="Desktop preview"
+                  className={`h-8 px-2.5 rounded-lg text-[0.75rem] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                    viewport === 'desktop' ? 'bg-[#58CC02] text-white' : 'bg-white/12 text-[#E2E8F0] hover:bg-white/20'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Desktop</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewport('mobile')}
+                  aria-label="Mobile preview"
+                  className={`h-8 px-2.5 rounded-lg text-[0.75rem] font-semibold inline-flex items-center gap-1 cursor-pointer ${
+                    viewport === 'mobile' ? 'bg-[#58CC02] text-white' : 'bg-white/12 text-[#E2E8F0] hover:bg-white/20'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Mobile</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="h-8 px-2.5 rounded-lg bg-white/12 hover:bg-white/20 text-white text-[0.75rem] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="hidden sm:inline">Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFullscreenOpen(false)}
+                  aria-label="Close fullscreen preview"
+                  className="w-8 h-8 rounded-lg bg-white/12 hover:bg-white/25 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 bg-[#E2E8F0] p-2 sm:p-4 flex justify-center overflow-auto">
+              <div
+                className={`h-full bg-white rounded-xl overflow-hidden shadow-xl border border-[#CBD5E1] transition-all duration-200 ${
+                  viewport === 'mobile' ? 'w-[390px] max-w-full' : 'w-full'
+                }`}
+              >
+                <iframe
+                  title="ZYROAI Fullscreen Website Preview"
+                  sandbox="allow-scripts allow-forms"
+                  srcDoc={previewSrcDoc}
+                  className="w-full h-full border-0 bg-white block"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -410,14 +410,28 @@ export function ChatMessageItem({
                       </span>
                     )}
                     {img.isGenerated && (
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadImage(img)}
-                        className="btn-liquid-glass px-2.5 py-1 text-[0.72rem] inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" aria-hidden="true" />
-                        <span>Save</span>
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isLastAssistant && !isStreaming && (
+                          <button
+                            type="button"
+                            onClick={onRegenerate}
+                            aria-label="Generate a new variation"
+                            title="New variation"
+                            className="btn-liquid-glass px-2 py-1 text-[0.72rem] inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                            <span>Retry</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadImage(img)}
+                          className="btn-liquid-glass px-2.5 py-1 text-[0.72rem] inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          <Download className="w-3 h-3" aria-hidden="true" />
+                          <span>Save</span>
+                        </button>
+                      </div>
                     )}
                   </div>
                 </figcaption>

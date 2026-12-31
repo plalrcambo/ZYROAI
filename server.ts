@@ -17,6 +17,7 @@ import {
   filterSafeImageResults,
   isLogoDesignPrompt,
   isSimpleGreeting,
+  isWebsiteBuildPrompt,
   resolveChatModelTier,
   resolveEffectiveRequestMode,
   resolveThinkingLevel,
@@ -83,6 +84,7 @@ import {
   injectAbsoluteSeoUrls,
   resolveSiteOrigin,
 } from './src/utils/seo.ts';
+import { resolveImageDimensions } from './src/utils/websitePreview.ts';
 
 const BRAND_NAME = 'ZYROAI';
 const WIKI_USER_AGENT = 'ZYROAI-Assistant/1.0 (https://aistudio.google.com)';
@@ -836,13 +838,13 @@ async function generateVectorLogo(userPrompt: string): Promise<{
   let logoBrief = clean;
   try {
     const res = await ai.interactions.create({
-      model: CHAT_MODEL_FAST,
-      input: `You are a senior brand identity director. Translate this logo request (which may be in Khmer, English, or another language) into a LITERAL, crystal-clear English brand design brief (under 65 words).\n\nSTRICT RULES:\n- Understand industry terms accurately (for example: Khmer "បេតុងសម័យ" = "modern concrete / structural cement construction", "ក្រុមហ៊ុន" = "company", "ហាងកាហ្វេ" = "coffee shop", "អចលនទ្រព្យ" = "real estate", "បច្ចេកវិទ្យា" = "technology").\n- Describe 2-3 literal, concrete geometric visual symbols that DIRECTLY represent that exact industry.\n- STRICTLY FORBID animals, goats, faces, mascots, or unrelated objects unless the user explicitly asked for an animal!\n- Suggest a refined 2-3 color studio palette and include any exact brand name ONLY if the user provided one.\nReturn ONLY the concise design brief.\n\nRequest: ${clean.slice(0, 400)}`,
+      model: MODEL_NAME,
+      input: `You are a senior brand identity director. Translate this logo request (which may be in Khmer, English, or another language) into a LITERAL, crystal-clear English brand design brief (under 75 words).\n\nSTRICT RULES:\n- Understand industry terms accurately (for example: Khmer "បេតុងសម័យ" = "modern concrete / structural cement construction", "ក្រុមហ៊ុន" = "company", "ហាងកាហ្វេ" = "coffee shop", "អចលនទ្រព្យ" = "real estate", "បច្ចេកវិទ្យា" = "technology").\n- Describe 2-3 literal, concrete geometric visual symbols that DIRECTLY represent that exact industry.\n- STRICTLY FORBID animals, goats, faces, mascots, or unrelated objects unless the user explicitly asked for an animal!\n- Suggest a refined 2-3 color studio palette and include any exact brand name ONLY if the user provided one.\nReturn ONLY the concise design brief.\n\nRequest: ${clean.slice(0, 400)}`,
       generation_config: { thinking_level: 'low' },
       store: false,
     });
     const out = (res.output_text ?? '').replace(/\s+/g, ' ').trim();
-    if (out.length >= 10) logoBrief = out.slice(0, 420);
+    if (out.length >= 10) logoBrief = out.slice(0, 460);
   } catch {
     logoBrief = clean.slice(0, 260);
   }
@@ -877,6 +879,46 @@ async function generateVectorLogo(userPrompt: string): Promise<{
   return null;
 }
 
+async function fetchPollinationsImage(
+  enhancedPrompt: string,
+  width: number,
+  height: number,
+  model: 'flux' | 'turbo',
+  timeoutMs: number
+): Promise<{ dataUrl: string; engine: string; credit: string } | null> {
+  const seed = Math.floor(Math.random() * 999999);
+  const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
+    enhancedPrompt
+  )}?width=${width}&height=${height}&model=${model}&seed=${seed}&nologo=true&enhance=false`;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const pollRes = await fetch(pollUrl, {
+      signal: controller.signal,
+      headers: { Accept: 'image/*' },
+    });
+    clearTimeout(timer);
+    const ctype = (pollRes.headers.get('content-type') || '').toLowerCase();
+    if (pollRes.ok && ctype.startsWith('image/')) {
+      const buf = Buffer.from(await pollRes.arrayBuffer());
+      if (buf.byteLength >= 8000) {
+        const mime = ctype.split(';')[0].trim();
+        const safeMime =
+          mime === 'image/png' || mime === 'image/webp' ? mime : 'image/jpeg';
+        const dataUrl = `data:${safeMime};base64,${buf.toString('base64')}`;
+        return {
+          dataUrl,
+          engine: model === 'flux' ? 'Flux AI (Free HD)' : 'Pollinations Turbo (Free)',
+          credit: model === 'flux' ? 'Flux AI · Free HD' : 'Pollinations AI · Free',
+        };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 async function generateFreeImage(userPrompt: string): Promise<{
   image: LessonImage;
   engine: string;
@@ -891,80 +933,77 @@ async function generateFreeImage(userPrompt: string): Promise<{
     return generateVectorLogo(clean);
   }
 
+  const dims = resolveImageDimensions(clean);
+
+  // Art-director prompt expansion using MODEL_NAME for sharp, faithful visuals
   let enhancedPrompt = clean;
   try {
     const res = await ai.interactions.create({
-      model: CHAT_MODEL_FAST,
-      input: `Translate this image request literally into ONE vivid, accurate English visual prompt (under 35 words). Keep the EXACT requested subject, material, and setting. NEVER invent animals, people, goats, logos, or unrelated objects that the user did not ask for. Return ONLY the plain English prompt.\n\nRequest: ${clean.slice(0, 320)}`,
+      model: MODEL_NAME,
+      input: `You are an elite commercial art director and photographer. Translate and elevate this image request (may be Khmer, English, or another language) into ONE rich, ultra-detailed English visual generation prompt (45-70 words).\n\nRULES:\n- Keep the EXACT requested subject, clothing, setting, mood, and colors (NEVER invent animals, goats, random text, or watermarks).\n- Specify professional visual style (e.g., editorial photography, cinematic 3D render, architectural visualization, or fine digital illustration), natural lighting, lens/depth of field, crisp texture detail, and balanced composition.\n- Output ONLY the plain English prompt (no quotes, no labels).\n\nRequest: ${clean.slice(0, 420)}`,
       generation_config: { thinking_level: 'low' },
       store: false,
     });
     const out = (res.output_text ?? '').replace(/["'`\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (out.length >= 6) enhancedPrompt = out.slice(0, 260);
+    if (out.length >= 12) enhancedPrompt = out.slice(0, 420);
   } catch {
-    enhancedPrompt = clean.slice(0, 200);
+    enhancedPrompt = clean.slice(0, 260);
   }
 
-  // Tier 1: Bespoke Pollinations diffusion (with enhance=false so subject is never randomly mutated)
-  const seed = Math.floor(Math.random() * 999999);
-  const pollUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(
-    enhancedPrompt
-  )}?width=1024&height=768&seed=${seed}&nologo=true&enhance=false`;
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
-    const pollRes = await fetch(pollUrl, {
-      signal: controller.signal,
-      headers: { Accept: 'image/*' },
-    });
-    clearTimeout(timer);
-    const ctype = (pollRes.headers.get('content-type') || '').toLowerCase();
-    if (pollRes.ok && ctype.startsWith('image/')) {
-      const buf = Buffer.from(await pollRes.arrayBuffer());
-      if (buf.byteLength >= 8000) {
-        const mime = ctype.split(';')[0].trim();
-        const safeMime =
-          mime === 'image/png' || mime === 'image/webp' ? mime : 'image/jpeg';
-        const dataUrl = `data:${safeMime};base64,${buf.toString('base64')}`;
-        const shortTitle = stripThaiCharacters(clean).slice(0, 60);
-        return {
-          image: {
-            url: dataUrl,
-            thumbUrl: dataUrl,
-            title: shortTitle || 'AI Generated Image',
-            credit: 'Pollinations AI · Free',
-            isGenerated: true,
-          },
-          engine: 'Pollinations AI (Free)',
-          enhancedPrompt,
-        };
-      }
-    }
-  } catch {
-    // Fall through gracefully to free local SVG artwork engine
+  const shortTitle = stripThaiCharacters(clean).slice(0, 60) || 'AI Generated Image';
+
+  // Tier 1A: High-quality Flux diffusion with smart aspect ratio
+  const fluxResult = await fetchPollinationsImage(enhancedPrompt, dims.width, dims.height, 'flux', 24000);
+  if (fluxResult) {
+    return {
+      image: {
+        url: fluxResult.dataUrl,
+        thumbUrl: fluxResult.dataUrl,
+        title: shortTitle,
+        credit: `${fluxResult.credit} · ${dims.aspectLabel}`,
+        isGenerated: true,
+      },
+      engine: fluxResult.engine,
+      enhancedPrompt,
+    };
   }
 
-  // Tier 2: Always-available 100% free AI bespoke vector artwork (sanitized SVG -> safe data URI)
+  // Tier 1B: Fast Turbo diffusion fallback if Flux times out or returns busy
+  const turboResult = await fetchPollinationsImage(enhancedPrompt, dims.width, dims.height, 'turbo', 16000);
+  if (turboResult) {
+    return {
+      image: {
+        url: turboResult.dataUrl,
+        thumbUrl: turboResult.dataUrl,
+        title: shortTitle,
+        credit: `${turboResult.credit} · ${dims.aspectLabel}`,
+        isGenerated: true,
+      },
+      engine: turboResult.engine,
+      enhancedPrompt,
+    };
+  }
+
+  // Tier 2: Upgraded multi-layer art-directed SVG illustration fallback
   try {
     const svgRes = await ai.interactions.create({
       model: MODEL_NAME,
-      input: `You are an elite digital illustrator. Create a clean, crisp, richly layered SVG illustration (viewBox="0 0 1024 768") depicting EXACTLY this subject:\n"${enhancedPrompt}"\n\nRequirements:\n- Stay strictly faithful to the requested subject (NEVER draw random animals or unrelated objects).\n- Rich color palette, multi-stop <linearGradient> and <radialGradient> lighting in <defs>, soft atmospheric depth.\n- Smooth organic Bézier curves and balanced composition. Do NOT use external URLs, <script>, <foreignObject>, event handlers, or cluttered text.\n- Return ONLY the raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 768">...</svg> code.`,
+      input: `You are an elite digital illustrator (Dribbble / Apple Editorial vector quality). Create a lush, richly layered SVG illustration (viewBox="0 0 ${dims.width} ${dims.height}") depicting EXACTLY this scene:\n"${enhancedPrompt}"\n\nRequirements:\n- Stay strictly faithful to the requested subject (NEVER draw random animals or unrelated objects).\n- Include rich multi-stop <linearGradient> and <radialGradient> lighting in <defs>, soft atmospheric glow/shadow using <filter> + <feGaussianBlur>, layered foreground/midground/background depth, smooth organic Bézier paths, and crisp highlights.\n- Zero external URLs, zero <script>, zero <foreignObject>, zero event handlers, zero cluttered text.\n- Return ONLY the raw <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${dims.width} ${dims.height}">...</svg> code.`,
       generation_config: { thinking_level: 'medium' },
       store: false,
     });
     const safeSvg = sanitizeGeneratedSvg(svgRes.output_text ?? '');
     if (safeSvg) {
       const dataUrl = `data:image/svg+xml;base64,${Buffer.from(safeSvg, 'utf8').toString('base64')}`;
-      const shortTitle = stripThaiCharacters(clean).slice(0, 60);
       return {
         image: {
           url: dataUrl,
           thumbUrl: dataUrl,
-          title: shortTitle || 'AI Vector Artwork',
-          credit: 'ZYROAI Vector Art · Free',
+          title: shortTitle,
+          credit: `ZYROAI Vector Studio · Free · ${dims.aspectLabel}`,
           isGenerated: true,
         },
-        engine: 'ZYROAI Vector Art (Free)',
+        engine: 'ZYROAI Vector Studio (Free)',
         enhancedPrompt,
       };
     }
@@ -986,15 +1025,25 @@ function buildUniversalChatInstruction(
   revealFullAnswer: boolean = false,
   allowThaiScript: boolean = false,
   isKhmerPrompt: boolean = false,
-  isProTier: boolean = false
+  isProTier: boolean = false,
+  isWebsiteTask: boolean = false
 ): string {
   const khmerCodeRule = isKhmerPrompt
     ? `\n- **Khmer Code Comments**: Because the user asked in Khmer, write concise, natural **Khmer** explanations inside code comments (\`// ...\`, \`# ...\`, \`/* ... */\`, \`<!-- ... -->\`) while keeping all language keywords, variable names, function names, and identifiers valid English.`
     : '';
+  const websiteBuilderRule = isWebsiteTask
+    ? `\n- **REAL PRODUCTION WEBSITE BUILDER STANDARD** (MANDATORY — renderable live inside ZYROAI Preview!):
+  - Output ONE **complete, self-contained, immediately runnable** \`\`\`html file (starts with \`<!DOCTYPE html>\` and ends with \`</html>\`) containing semantic HTML5, modern responsive \`<style>\`, and working vanilla JavaScript \`<script>\`.
+  - **NEVER** truncate with \`// ... rest of code\`, \`<!-- add more sections -->\`, or TODO stubs — write every section, card, and interaction completely!
+  - **Visual Design Quality**: Define clean \`:root\` color/surface/accent CSS variables, crisp typography using Google Fonts (\`Plus Jakarta Sans\` + \`Kantumruy Pro\` for Khmer/bilingual sites), expressive \`clamp()\` headings, generous padding, balanced grid spacing, subtle borders/shadows, high contrast, and smooth hover/focus transitions.
+  - **Responsive Layout**: Use CSS Grid / Flexbox and \`@media (max-width: 768px)\` breakpoints so the site looks sharp on BOTH desktop (\`1280px\`) and mobile (\`390px\`) with zero horizontal overflow.
+  - **Rich Custom Graphics (Zero Broken Images!)**: **NEVER** reference nonexistent local paths like \`logo.png\`, \`hero.jpg\`, or fake Unsplash links! Instead, build crisp inline \`<svg>\` brand marks, icons, charts, and atmospheric CSS gradient/geometric hero visuals so every visual renders perfectly out of the box.
+  - **Real Interactivity**: Wire real working JS features (mobile menu drawer, smooth scroll nav, active tab/category filters, live search, interactive cart/booking modal, or form validation with clean confirmation toast!).
+  - After the single complete \`\`\`html block, briefly tell the user they can click **Live Preview**, switch **Desktop/Mobile**, or **Download** \`index.html\` right from the code bar!`
+    : '';
   const proArchitectRule = isProTier
     ? `\n- **Pro Principal Architect Standard**:
   - Think deeply through architecture, edge cases, responsiveness, security, and maintainability before replying.
-  - When building websites or web apps, emit **complete, self-contained, polished, runnable code** (responsive layout, cohesive visual hierarchy, crisp typography, working JS interactivity) — NEVER truncate with \`// ... rest of code\` or TODO stubs!
   - When creating, inspecting, or editing documents (reports, proposals, contracts, resumes, lesson plans, SOPs, PDFs), produce clean, publication-ready Markdown with clear headings, tables, and executive summary so the user can export directly as HTML/PDF, \`.md\`, or \`.txt\`, and edit seamlessly across follow-up turns.
   - When solving or advising on geometry (ធរណីមាត្រ), physics, or math, verify every angle, side length, theorem, and unit twice.`
     : '';
@@ -1188,7 +1237,7 @@ Core Principles:
 4. Visual Clarity & Highlighting: Make important points pop cleanly using \`==highlighted key phrase==\`, inline semantic tags like \`[CRITICAL]\`, \`[HIGH]\`, \`[MEDIUM]\`, \`[SAFE]\`, \`[FIXED]\`, \`[KEY]\`, or \`[សំខាន់]\`, and colored callout blockquotes (\`> [!CRITICAL] ...\`, \`> [!WARNING] ...\`, \`> [!SAFE] ...\`, \`> [!INFO] ...\`, \`> [!TIP] ...\`) whenever highlighting risks, fixes, or key takeaways.
 5. Context Memory: Remember details shared earlier in the current conversation for coherent follow-ups.
 6. Honesty: Never invent facts or fake URLs.
-7. Safety & Law: Never assist with illegal acts, cyberattacks/hacking, attacking or touching other people's websites, unauthorized Telegram scraping, personal data theft, or private location tracking.${khmerCodeRule}${specialtyDirective}${mathCoachDirective}${phoneticRule}${imageNote}${researchPart}${structuredBlocksRule}${memoryContext}`;
+7. Safety & Law: Never assist with illegal acts, cyberattacks/hacking, attacking or touching other people's websites, unauthorized Telegram scraping, personal data theft, or private location tracking.${khmerCodeRule}${websiteBuilderRule}${specialtyDirective}${mathCoachDirective}${phoneticRule}${imageNote}${researchPart}${structuredBlocksRule}${memoryContext}`;
 }
 
 function buildFastCasualInstruction(
@@ -1990,6 +2039,7 @@ async function createApp() {
           )
         );
     const isKhmerPrompt = /[\u1780-\u17FF]/.test(lastUserText);
+    const isWebsiteTask = !simpleGreeting && isWebsiteBuildPrompt(lastUserText);
 
     const mathCoachMode = !simpleGreeting && !isFocusedSkill && isMathHomeworkPrompt(lastUserText);
     const revealFullAnswer =
@@ -2007,7 +2057,8 @@ async function createApp() {
           revealFullAnswer,
           allowThaiScript,
           isKhmerPrompt,
-          isProUser
+          isProUser,
+          isWebsiteTask
         );
 
     const buildInput = (includePriorHistory: boolean): string | Array<Record<string, unknown>> => {
