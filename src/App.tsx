@@ -31,28 +31,74 @@ import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
 import { readStoredUiLang, writeStoredUiLang, type UiLang } from './utils/i18n';
 import { ProUpgradeModal } from './components/ProUpgradeModal';
 
-const SESSION_TOKEN_KEY = 'zyroai_session_token';
+const LEGACY_SESSION_TOKEN_KEY = 'zyroai_session_token';
+const REMEMBERED_EMAILS_KEY = 'zyroai_remembered_emails';
+const LAST_VIEW_KEY = 'zyroai_last_view';
 
-function readStoredSessionToken(): string | null {
+function readLegacySessionToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.localStorage.getItem(SESSION_TOKEN_KEY);
+    const raw = window.localStorage.getItem(LEGACY_SESSION_TOKEN_KEY);
     return raw && raw.trim() ? raw.trim() : null;
   } catch {
     return null;
   }
 }
 
-function writeStoredSessionToken(token: string | null): void {
+function clearLegacySessionToken(): void {
   if (typeof window === 'undefined') return;
   try {
-    if (token) {
-      window.localStorage.setItem(SESSION_TOKEN_KEY, token);
-    } else {
-      window.localStorage.removeItem(SESSION_TOKEN_KEY);
-    }
+    window.localStorage.removeItem(LEGACY_SESSION_TOKEN_KEY);
   } catch {
     // Ignore storage errors in strict private mode
+  }
+}
+
+function readRememberedEmails(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(REMEMBERED_EMAILS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((v): v is string => typeof v === 'string' && v.includes('@'))
+      .map((v) => v.trim().toLowerCase())
+      .slice(0, 6);
+  } catch {
+    return [];
+  }
+}
+
+function addRememberedEmail(email: string): string[] {
+  const normalized = email.trim().toLowerCase();
+  const next = [normalized, ...readRememberedEmails().filter((em) => em !== normalized)].slice(0, 6);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(REMEMBERED_EMAILS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return next;
+}
+
+function readLastView(): 'chat' | 'home' {
+  if (typeof window === 'undefined') return 'chat';
+  try {
+    const raw = window.localStorage.getItem(LAST_VIEW_KEY);
+    return raw === 'home' ? 'home' : 'chat';
+  } catch {
+    return 'chat';
+  }
+}
+
+function writeLastView(view: 'chat' | 'home'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_VIEW_KEY, view);
+  } catch {
+    // Ignore storage errors
   }
 }
 
@@ -65,14 +111,18 @@ const QUICK_PROMPTS = [
 
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
-  const [sessionToken, setSessionToken] = useState<string | null>(() => readStoredSessionToken());
+  // Session token stays strictly in React memory; persistence lives in server HttpOnly cookie
+  const [sessionToken, setSessionToken] = useState<string | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<AuthenticatedUser[]>([]);
+  const [rememberedEmails, setRememberedEmails] = useState<string[]>(() => readRememberedEmails());
 
   const [conversations, setConversations] = useState<ChatConversation[]>([]);
   const [loadedUid, setLoadedUid] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [showIntro, setShowIntro] = useState(() => {
     if (typeof window === 'undefined') return true;
-    return !new URLSearchParams(window.location.search).has('autostart');
+    if (new URLSearchParams(window.location.search).has('autostart')) return false;
+    return readLastView() === 'home';
   });
   const [pendingEntryMode, setPendingEntryMode] = useState<AssistantMode | null>(null);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
@@ -97,36 +147,43 @@ export default function App() {
     }
   }, [uiLang]);
 
-  // Restore saved email/password session automatically across reloads & returning visits
+  // Restore saved session automatically from HttpOnly cookie (plus one-time migration of legacy token)
   useEffect(() => {
-    const token = sessionToken;
-    if (!token) {
-      setServerUser(null);
-      setAuthReady(true);
-      return;
-    }
     let cancelled = false;
+    const legacyToken = readLegacySessionToken();
+    const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
+    if (legacyToken) {
+      headers.Authorization = `Bearer ${legacyToken}`;
+    }
+
     fetch('/api/me', {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: 'include',
+      headers,
     })
       .then(async (res) => {
-        if (res.status === 401) {
-          if (!cancelled) {
-            writeStoredSessionToken(null);
-            setSessionToken(null);
-            setServerUser(null);
-          }
-          return null;
+        const data = (await res.json().catch(() => ({}))) as {
+          user?: AuthenticatedUser;
+          savedAccounts?: AuthenticatedUser[];
+        };
+        if (cancelled) return;
+        if (Array.isArray(data.savedAccounts)) {
+          setSavedAccounts(data.savedAccounts);
         }
-        return res.ok ? ((await res.json()) as { user?: AuthenticatedUser }) : null;
-      })
-      .then((data) => {
-        if (!cancelled && data?.user) {
+        if (res.ok && data.user) {
           setServerUser(data.user);
+          setRememberedEmails(addRememberedEmail(data.user.email));
+          if (legacyToken) {
+            clearLegacySessionToken();
+          }
+        } else {
+          setServerUser(null);
+          if (legacyToken && res.status === 401) {
+            clearLegacySessionToken();
+          }
         }
       })
       .catch(() => {
-        // Keep stored token on transient network error
+        // Keep current state on transient network error
       })
       .finally(() => {
         if (!cancelled) {
@@ -136,7 +193,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [sessionToken]);
+  }, []);
 
   const currentUser = serverUser;
   const isPro = Boolean(currentUser?.isPro);
@@ -327,12 +384,16 @@ export default function App() {
     }));
 
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
       if (sessionToken) {
         headers.Authorization = `Bearer ${sessionToken}`;
       }
       const response = await fetch('/api/chat', {
         method: 'POST',
+        credentials: 'include',
         headers,
         signal: controller.signal,
         body: JSON.stringify({
@@ -625,7 +686,7 @@ export default function App() {
   const handleSignOut = () => {
     abortRef.current?.abort();
     const tokenToRevoke = sessionToken;
-    writeStoredSessionToken(null);
+    clearLegacySessionToken();
     setSessionToken(null);
     setIsStreaming(false);
     setServerUser(null);
@@ -638,13 +699,27 @@ export default function App() {
     setComposerError(null);
     setMobileDrawerOpen(false);
     setPendingEntryMode(null);
+    writeLastView('home');
     setShowIntro(true);
+    const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
     if (tokenToRevoke) {
-      void fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${tokenToRevoke}` },
-      }).catch(() => {});
+      headers.Authorization = `Bearer ${tokenToRevoke}`;
     }
+    void fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          savedAccounts?: AuthenticatedUser[];
+        };
+        if (Array.isArray(data.savedAccounts)) {
+          setSavedAccounts(data.savedAccounts);
+        }
+      })
+      .catch(() => {});
   };
 
   const handleClearAllChats = () => {
@@ -665,23 +740,99 @@ export default function App() {
     }
     if (!canUseAssistantMode(targetMode, isPro)) {
       setAssistantMode('auto');
+      writeLastView('chat');
       setShowIntro(false);
       setProModalOpen(true);
       return;
     }
     setAssistantMode(targetMode);
+    writeLastView('chat');
     setShowIntro(false);
   };
 
-  const handleAuthenticated = (user: AuthenticatedUser, token: string) => {
-    writeStoredSessionToken(token);
+  const handleAuthenticated = (
+    user: AuthenticatedUser,
+    token: string,
+    nextSavedAccounts?: AuthenticatedUser[]
+  ) => {
+    clearLegacySessionToken();
     setSessionToken(token);
     setServerUser(user);
+    setRememberedEmails(addRememberedEmail(user.email));
+    if (Array.isArray(nextSavedAccounts)) {
+      setSavedAccounts(nextSavedAccounts);
+    } else {
+      setSavedAccounts((prev) => [user, ...prev.filter((a) => a.id !== user.id)]);
+    }
     const userIsPro = Boolean(user.isPro);
-    if (pendingEntryMode) {
-      setAssistantMode(canUseAssistantMode(pendingEntryMode, userIsPro) ? pendingEntryMode : 'auto');
-      setPendingEntryMode(null);
-      setShowIntro(false);
+    const targetMode = pendingEntryMode ?? 'auto';
+    setAssistantMode(canUseAssistantMode(targetMode, userIsPro) ? targetMode : 'auto');
+    setPendingEntryMode(null);
+    // Always enter workspace immediately after sign in (fixes two-click login UX)
+    writeLastView('chat');
+    setShowIntro(false);
+  };
+
+  const handleSwitchAccount = async (userId: string) => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
+    const response = await fetch('/api/auth/switch-account', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ userId }),
+    });
+    if (!response.ok) {
+      throw new Error('Could not switch account.');
+    }
+    const data = (await response.json()) as {
+      token: string;
+      user: AuthenticatedUser;
+      savedAccounts?: AuthenticatedUser[];
+    };
+    setConversations([]);
+    setActiveId(null);
+    setLoadedUid(null);
+    setDraft('');
+    setAttachment(null);
+    setTextRef(null);
+    setComposerError(null);
+    handleAuthenticated(data.user, data.token, data.savedAccounts);
+  };
+
+  const handleRemoveSavedAccount = async (userId: string) => {
+    const response = await fetch('/api/auth/remove-saved-account', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({ userId }),
+    });
+    if (!response.ok) return;
+    const data = (await response.json().catch(() => ({}))) as {
+      user?: AuthenticatedUser | null;
+      savedAccounts?: AuthenticatedUser[];
+    };
+    if (Array.isArray(data.savedAccounts)) {
+      setSavedAccounts(data.savedAccounts);
+    }
+    if (currentUser?.id === userId) {
+      abortRef.current?.abort();
+      setIsStreaming(false);
+      setSessionToken(null);
+      setServerUser(data.user ?? null);
+      setConversations([]);
+      setActiveId(null);
+      setLoadedUid(null);
+      if (!data.user) {
+        writeLastView('home');
+        setShowIntro(true);
+      }
     }
   };
 
@@ -718,11 +869,16 @@ export default function App() {
         <AuthModal
           open={authModalOpen}
           lang={uiLang}
+          activeUserId={currentUser?.id ?? null}
+          savedAccounts={savedAccounts}
+          rememberedEmails={rememberedEmails}
           onClose={() => {
             setPendingEntryMode(null);
             setAuthModalOpen(false);
           }}
           onAuthenticated={handleAuthenticated}
+          onSwitchAccount={handleSwitchAccount}
+          onRemoveSavedAccount={handleRemoveSavedAccount}
         />
         <ProUpgradeModal
           open={proModalOpen}
@@ -746,16 +902,22 @@ export default function App() {
         isDesktopOpen={desktopSidebarOpen}
         isMobileOpen={mobileDrawerOpen}
         user={currentUser}
+        savedAccounts={savedAccounts}
         lang={uiLang}
         onChangeLang={setUiLang}
         onCloseMobile={() => setMobileDrawerOpen(false)}
         onCloseDesktop={() => setDesktopSidebarOpen(false)}
-        onGoHome={() => setShowIntro(true)}
+        onGoHome={() => {
+          writeLastView('home');
+          setShowIntro(true);
+        }}
         onNewChat={handleNewChat}
         onSelectChat={handleSelectChat}
         onDeleteChat={handleDeleteChat}
         onClearAllChats={handleClearAllChats}
         onOpenAuth={() => setAuthModalOpen(true)}
+        onSwitchAccount={(userId) => void handleSwitchAccount(userId)}
+        onRemoveSavedAccount={(userId) => void handleRemoveSavedAccount(userId)}
         onOpenUpgrade={() => setProModalOpen(true)}
         onSignOut={handleSignOut}
       />
@@ -907,8 +1069,13 @@ export default function App() {
       <AuthModal
         open={authModalOpen}
         lang={uiLang}
+        activeUserId={currentUser?.id ?? null}
+        savedAccounts={savedAccounts}
+        rememberedEmails={rememberedEmails}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
+        onSwitchAccount={handleSwitchAccount}
+        onRemoveSavedAccount={handleRemoveSavedAccount}
       />
       <ProUpgradeModal
         open={proModalOpen}

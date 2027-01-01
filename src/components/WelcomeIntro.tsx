@@ -191,9 +191,19 @@ export function WelcomeIntro({
               {t.navPricing}
             </a>
             {userEmail ? (
-              <span className="text-slate-500 whitespace-nowrap shrink-0 max-w-[140px] truncate">
-                {userEmail.split('@')[0]}
-              </span>
+              onOpenAuth ? (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="text-slate-600 hover:text-[#0F172A] transition-colors whitespace-nowrap shrink-0 max-w-[150px] truncate cursor-pointer"
+                >
+                  {userEmail.split('@')[0]}
+                </button>
+              ) : (
+                <span className="text-slate-500 whitespace-nowrap shrink-0 max-w-[140px] truncate">
+                  {userEmail.split('@')[0]}
+                </span>
+              )
             ) : (
               onOpenAuth && (
                 <button
@@ -207,8 +217,20 @@ export function WelcomeIntro({
             )}
           </nav>
 
-          {/* Zone 3: Language Flag Toggle + Single Primary Action */}
+          {/* Zone 3: Language Flag Toggle + Signed-in chip (mobile) + Single Primary Action */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {userEmail && onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                aria-label={userEmail}
+                title={userEmail}
+                className="md:hidden h-7 px-2 rounded-full border border-slate-200 bg-white text-[0.72rem] font-semibold text-slate-700 inline-flex items-center gap-1 max-w-[84px] truncate cursor-pointer"
+              >
+                <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" aria-hidden="true" />
+                <span className="truncate">{userEmail.split('@')[0]}</span>
+              </button>
+            )}
             <LanguageToggleButton
               lang={lang}
               onToggle={onChangeLang}

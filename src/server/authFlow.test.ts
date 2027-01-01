@@ -39,3 +39,28 @@ test('owner email registered with password automatically receives admin Pro acce
   assert.equal(owner.isAdmin, true);
   assert.equal(toPublicUser(owner).isPro, true);
 });
+
+test('trusted device supports multi-account switching while isolating other devices and revoking on unlink', async () => {
+  const store = new FilePaymentStore(null);
+  const alice = await store.createUser('alice@gmail.com', 'AlicePass1');
+  const bob = await store.createUser('bob@gmail.com', 'BobPass123');
+
+  const deviceA = 'dev_token_alpha_1234567890abcdef';
+  const deviceB = 'dev_token_bravo_9876543210fedcba';
+
+  await store.linkUserToDevice(deviceA, alice.id);
+  await store.linkUserToDevice(deviceA, bob.id);
+
+  const usersA = await store.getDeviceUsers(deviceA);
+  assert.deepEqual(
+    usersA.map((u) => u.email),
+    ['bob@gmail.com', 'alice@gmail.com']
+  );
+  assert.equal(await store.isUserLinkedToDevice(deviceA, alice.id), true);
+  assert.equal(await store.isUserLinkedToDevice(deviceB, alice.id), false);
+
+  await store.unlinkUserFromDevice(deviceA, bob.id);
+  assert.equal(await store.isUserLinkedToDevice(deviceA, bob.id), false);
+  assert.equal(await store.isUserLinkedToDevice(deviceA, alice.id), true);
+});
+

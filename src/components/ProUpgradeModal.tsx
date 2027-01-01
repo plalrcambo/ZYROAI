@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   Check,
   Download,
-  ExternalLink,
   Loader2,
   QrCode,
   RefreshCw,
@@ -117,12 +116,15 @@ export function ProUpgradeModal({
   // Fast 2s polling for live scanned notification & webhook-verified paid activation
   // (NEVER activates Pro client-side; waits for server-verified paid status)
   useEffect(() => {
-    if (!open || !activeOrder || !token || activeOrder.status === 'paid') return;
+    if (!open || !activeOrder || !user || activeOrder.status === 'paid') return;
     let cancelled = false;
     const poll = async () => {
       try {
+        const headers: Record<string, string> = { 'X-Requested-With': 'XMLHttpRequest' };
+        if (token) headers.Authorization = `Bearer ${token}`;
         const res = await fetch(`/api/billing/orders/${encodeURIComponent(activeOrder.id)}`, {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
+          headers,
         });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
@@ -165,7 +167,7 @@ export function ProUpgradeModal({
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [open, activeOrder?.id, activeOrder?.status, token, onUserUpdated]);
+  }, [open, activeOrder?.id, activeOrder?.status, user?.id, token, onUserUpdated]);
 
   if (!open) return null;
 
@@ -186,7 +188,7 @@ export function ProUpgradeModal({
 
   const handleCheckout = async (planOverride?: PlanId) => {
     setError(null);
-    if (!user || !token) {
+    if (!user) {
       onRequireLogin();
       return;
     }
@@ -202,12 +204,15 @@ export function ProUpgradeModal({
     const planIdToUse = planOverride ?? selectedPlan.id;
     setLoading(true);
     try {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        credentials: 'include',
+        headers,
         body: JSON.stringify({ planId: planIdToUse }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -683,8 +688,18 @@ export function ProUpgradeModal({
                   <div className="w-[196px] aspect-square rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex flex-col items-center justify-center gap-2 text-slate-500 text-[0.76rem] p-4 text-center">
                     <QrCode className="w-10 h-10 text-slate-400" aria-hidden="true" />
                     <span>
-                      {isKm ? 'សូមបើកផ្ទាំងទូទាត់ខាងក្រោម' : 'Open hosted checkout below'}
+                      {isKm ? 'មិនអាចបង្ហាញ QR បានទេ សូមសាកម្ដងទៀត' : 'QR preview unavailable. Please retry.'}
                     </span>
+                    {safeCheckoutUrl && (
+                      <a
+                        href={safeCheckoutUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 px-3 py-1 rounded-full bg-[#0A6CFF] text-white text-[0.72rem] font-semibold"
+                      >
+                        {isKm ? 'បន្តទៅទូទាត់' : 'Continue'}
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>
@@ -697,9 +712,9 @@ export function ProUpgradeModal({
                 : 'Scan with any banking app in Cambodia'}
             </div>
 
-            {/* Compact Save QR Image Pill Button */}
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {safeQrSvgUrl && !isExpired && (
+            {/* Compact Centered Save QR Image Pill Button */}
+            {safeQrSvgUrl && !isExpired && (
+              <div className="flex items-center justify-center">
                 <button
                   type="button"
                   disabled={savingQr}
@@ -709,20 +724,8 @@ export function ProUpgradeModal({
                   <Download className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
                   <span>{isKm ? 'រក្សាទុករូបភាព QR' : 'Save QR Image'}</span>
                 </button>
-              )}
-
-              {safeCheckoutUrl && (
-                <a
-                  href={safeCheckoutUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-9 px-3.5 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/80 hover:bg-white text-[0.76rem] font-semibold text-slate-600 hover:text-[#0F172A] inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <span>{isKm ? 'បើកតំណទូទាត់' : 'Checkout Link'}</span>
-                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                </a>
-              )}
-            </div>
+              </div>
+            )}
 
             <button
               type="button"

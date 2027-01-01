@@ -44,6 +44,12 @@ export interface StoredSession {
   expiresAt: string;
 }
 
+export interface StoredDevice {
+  deviceHash: string;
+  userIds: string[];
+  updatedAt: string;
+}
+
 export interface StoredOrder {
   id: string; // Also used as KHQRPay reference_id
   userId: string;
@@ -116,6 +122,7 @@ export interface PaymentEventCommitResult {
 interface StoreSnapshot {
   users: Record<string, StoredUser>;
   sessions: Record<string, StoredSession>;
+  savedDevices?: Record<string, StoredDevice>;
   orders: Record<string, StoredOrder>;
   processedEvents: Record<string, WebhookEventRecord>;
 }
@@ -129,6 +136,10 @@ export interface PaymentStore {
   createSession(userId: string, ttlDays?: number): Promise<{ token: string; session: StoredSession }>;
   getUserBySessionToken(token: string): Promise<StoredUser | null>;
   deleteSession(token: string): Promise<void>;
+  linkUserToDevice(deviceToken: string, userId: string): Promise<void>;
+  unlinkUserFromDevice(deviceToken: string, userId: string): Promise<void>;
+  getDeviceUsers(deviceToken: string): Promise<StoredUser[]>;
+  isUserLinkedToDevice(deviceToken: string, userId: string): Promise<boolean>;
 
   createOrder(input: {
     id: string;
@@ -205,6 +216,7 @@ function emptySnapshot(): StoreSnapshot {
   return {
     users: {},
     sessions: {},
+    savedDevices: {},
     orders: {},
     processedEvents: {},
   };
@@ -261,6 +273,10 @@ export class FilePaymentStore implements PaymentStore {
       return {
         users: parsed.users && typeof parsed.users === 'object' ? parsed.users : {},
         sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+        savedDevices:
+          parsed.savedDevices && typeof parsed.savedDevices === 'object'
+            ? parsed.savedDevices
+            : {},
         orders: parsed.orders && typeof parsed.orders === 'object' ? parsed.orders : {},
         processedEvents:
           parsed.processedEvents && typeof parsed.processedEvents === 'object'
@@ -421,6 +437,63 @@ export class FilePaymentStore implements PaymentStore {
         this.persistAtomic(this.snapshot);
       }
     });
+  }
+
+  async linkUserToDevice(deviceToken: string, userId: string): Promise<void> {
+    return this.withLock(() => {
+      if (!deviceToken || !userId || !this.snapshot.users[userId]) return;
+      const deviceHash = hashSessionToken(deviceToken);
+      if (!this.snapshot.savedDevices) {
+        this.snapshot.savedDevices = {};
+      }
+      const existing = this.snapshot.savedDevices[deviceHash];
+      const nextIds = [
+        userId,
+        ...(existing?.userIds ?? []).filter((id) => id !== userId && Boolean(this.snapshot.users[id])),
+      ].slice(0, 8);
+      this.snapshot.savedDevices[deviceHash] = {
+        deviceHash,
+        userIds: nextIds,
+        updatedAt: new Date().toISOString(),
+      };
+      this.persistAtomic(this.snapshot);
+    });
+  }
+
+  async unlinkUserFromDevice(deviceToken: string, userId: string): Promise<void> {
+    return this.withLock(() => {
+      if (!deviceToken || !userId || !this.snapshot.savedDevices) return;
+      const deviceHash = hashSessionToken(deviceToken);
+      const existing = this.snapshot.savedDevices[deviceHash];
+      if (!existing) return;
+      const nextIds = existing.userIds.filter((id) => id !== userId);
+      if (nextIds.length === 0) {
+        delete this.snapshot.savedDevices[deviceHash];
+      } else {
+        existing.userIds = nextIds;
+        existing.updatedAt = new Date().toISOString();
+      }
+      this.persistAtomic(this.snapshot);
+    });
+  }
+
+  async getDeviceUsers(deviceToken: string): Promise<StoredUser[]> {
+    if (!deviceToken || !this.snapshot.savedDevices) return [];
+    const deviceHash = hashSessionToken(deviceToken);
+    const existing = this.snapshot.savedDevices[deviceHash];
+    if (!existing) return [];
+    return existing.userIds
+      .map((id) => this.snapshot.users[id])
+      .filter((u): u is StoredUser => Boolean(u))
+      .map((u) => ({ ...u }));
+  }
+
+  async isUserLinkedToDevice(deviceToken: string, userId: string): Promise<boolean> {
+    if (!deviceToken || !userId || !this.snapshot.savedDevices) return false;
+    const deviceHash = hashSessionToken(deviceToken);
+    const existing = this.snapshot.savedDevices[deviceHash];
+    if (!existing) return false;
+    return existing.userIds.includes(userId) && Boolean(this.snapshot.users[userId]);
   }
 
   async createOrder(input: {

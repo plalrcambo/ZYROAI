@@ -1325,12 +1325,114 @@ async function createApp() {
 
   app.use(express.json({ limit: '16mb' }));
 
+  const SESSION_COOKIE_NAME = 'zyroai_session';
+  const DEVICE_COOKIE_NAME = 'zyroai_device';
+  const SESSION_MAX_AGE_SECONDS = 90 * 24 * 60 * 60;
+  const DEVICE_MAX_AGE_SECONDS = 180 * 24 * 60 * 60;
+
+  const parseCookies = (req: Request): Record<string, string> => {
+    const header = req.get('cookie') ?? '';
+    if (!header) return {};
+    const out: Record<string, string> = {};
+    for (const part of header.split(';')) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const key = part.slice(0, idx).trim();
+      const rawVal = part.slice(idx + 1).trim();
+      if (!key) continue;
+      try {
+        out[key] = decodeURIComponent(rawVal);
+      } catch {
+        out[key] = rawVal;
+      }
+    }
+    return out;
+  };
+
+  const appendSetCookie = (res: Response, cookieValue: string): void => {
+    const existing = res.getHeader('Set-Cookie');
+    if (!existing) {
+      res.setHeader('Set-Cookie', cookieValue);
+    } else if (Array.isArray(existing)) {
+      res.setHeader('Set-Cookie', [...existing, cookieValue]);
+    } else {
+      res.setHeader('Set-Cookie', [String(existing), cookieValue]);
+    }
+  };
+
+  const buildCookieString = (name: string, value: string, maxAgeSeconds: number): string =>
+    `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`;
+
+  const setSessionCookie = (res: Response, token: string): void => {
+    appendSetCookie(res, buildCookieString(SESSION_COOKIE_NAME, token, SESSION_MAX_AGE_SECONDS));
+  };
+
+  const clearSessionCookie = (res: Response): void => {
+    appendSetCookie(res, buildCookieString(SESSION_COOKIE_NAME, '', 0));
+  };
+
+  const setDeviceCookie = (res: Response, deviceToken: string): void => {
+    appendSetCookie(res, buildCookieString(DEVICE_COOKIE_NAME, deviceToken, DEVICE_MAX_AGE_SECONDS));
+  };
+
+  const getOrCreateDeviceToken = (req: Request, res: Response): string => {
+    const cookies = parseCookies(req);
+    const existing = (cookies[DEVICE_COOKIE_NAME] ?? '').trim();
+    if (existing.length >= 24) {
+      // Refresh long-lived cookie TTL on active use
+      setDeviceCookie(res, existing);
+      return existing;
+    }
+    const created = crypto.randomBytes(32).toString('base64url');
+    setDeviceCookie(res, created);
+    return created;
+  };
+
   const extractBearerToken = (req: Request): string => {
     const header = req.get('authorization') ?? '';
     if (header.toLowerCase().startsWith('bearer ')) {
       return header.slice(7).trim();
     }
     return '';
+  };
+
+  const extractSessionToken = (req: Request): string => {
+    const bearer = extractBearerToken(req);
+    if (bearer) return bearer;
+    const cookies = parseCookies(req);
+    return (cookies[SESSION_COOKIE_NAME] ?? '').trim();
+  };
+
+  const isAllowedMutatingRequest = (req: Request): boolean => {
+    // Explicit Authorization: Bearer API clients are exempt from cookie CSRF checks
+    if (extractBearerToken(req)) return true;
+    const origin = (req.get('origin') ?? '').trim();
+    const expectedHost = (req.get('x-forwarded-host') ?? req.get('host') ?? '')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    if (origin) {
+      try {
+        const originHost = new URL(origin).host.toLowerCase();
+        return Boolean(expectedHost && originHost === expectedHost);
+      } catch {
+        return false;
+      }
+    }
+    return req.get('x-requested-with')?.toLowerCase() === 'xmlhttprequest';
+  };
+
+  const readSavedAccountsPayload = async (req: Request) => {
+    const deviceToken = (parseCookies(req)[DEVICE_COOKIE_NAME] ?? '').trim();
+    if (!deviceToken) return [];
+    const users = await paymentStore.getDeviceUsers(deviceToken);
+    return users.map((u) => toPublicUser(u));
+  };
+
+  const readSavedAccountsForToken = async (deviceToken: string) => {
+    if (!deviceToken) return [];
+    const users = await paymentStore.getDeviceUsers(deviceToken);
+    return users.map((u) => toPublicUser(u));
   };
 
   const authRateWindowMs = 10 * 60 * 1000;
@@ -1358,10 +1460,10 @@ async function createApp() {
   };
 
   const resolveAuthenticatedUser = async (req: Request) => {
-    const token = extractBearerToken(req);
+    const token = extractSessionToken(req);
     if (!token) return null;
 
-    // 1. Primary: persistent server-side email/password session token
+    // 1. Primary: persistent server-side email/password session token (Bearer or HttpOnly cookie)
     const sessionUser = await paymentStore.getUserBySessionToken(token);
     if (sessionUser) {
       return sessionUser;
@@ -1420,7 +1522,11 @@ async function createApp() {
     try {
       const user = await paymentStore.createUser(email, password);
       const { token } = await paymentStore.createSession(user.id, 90);
-      res.status(201).json({ token, user: toPublicUser(user) });
+      const deviceToken = getOrCreateDeviceToken(req, res);
+      await paymentStore.linkUserToDevice(deviceToken, user.id);
+      setSessionCookie(res, token);
+      const savedAccounts = await readSavedAccountsForToken(deviceToken);
+      res.status(201).json({ token, user: toPublicUser(user), savedAccounts });
     } catch (err) {
       const code = (err as { code?: string })?.code;
       if (code === 'email_exists') {
@@ -1469,27 +1575,111 @@ async function createApp() {
     }
 
     const { token } = await paymentStore.createSession(verified.id, 90);
-    res.json({ token, user: toPublicUser(verified) });
+    const deviceToken = getOrCreateDeviceToken(req, res);
+    await paymentStore.linkUserToDevice(deviceToken, verified.id);
+    setSessionCookie(res, token);
+    const savedAccounts = await readSavedAccountsForToken(deviceToken);
+    res.json({ token, user: toPublicUser(verified), savedAccounts });
+  });
+
+  app.post('/api/auth/switch-account', async (req: Request, res: Response) => {
+    if (!isAllowedMutatingRequest(req)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
+    const userId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : '';
+    const deviceToken = (parseCookies(req)[DEVICE_COOKIE_NAME] ?? '').trim();
+    if (!userId || !deviceToken) {
+      res.status(401).json({ error: 'This account is not signed in on this device.' });
+      return;
+    }
+    const allowed = await paymentStore.isUserLinkedToDevice(deviceToken, userId);
+    if (!allowed) {
+      res.status(403).json({ error: 'Please enter your password to sign into that account.' });
+      return;
+    }
+    const targetUser = await paymentStore.getUserById(userId);
+    if (!targetUser) {
+      await paymentStore.unlinkUserFromDevice(deviceToken, userId);
+      res.status(404).json({ error: 'Account no longer exists.' });
+      return;
+    }
+    const { token } = await paymentStore.createSession(targetUser.id, 90);
+    await paymentStore.linkUserToDevice(deviceToken, targetUser.id);
+    setDeviceCookie(res, deviceToken);
+    setSessionCookie(res, token);
+    const savedAccounts = await readSavedAccountsForToken(deviceToken);
+    res.json({ token, user: toPublicUser(targetUser), savedAccounts });
+  });
+
+  app.post('/api/auth/remove-saved-account', async (req: Request, res: Response) => {
+    if (!isAllowedMutatingRequest(req)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
+    const userId = typeof req.body?.userId === 'string' ? req.body.userId.trim() : '';
+    const deviceToken = (parseCookies(req)[DEVICE_COOKIE_NAME] ?? '').trim();
+    if (!userId || !deviceToken) {
+      res.status(400).json({ error: 'Missing account identifier.' });
+      return;
+    }
+    const activeUser = await resolveAuthenticatedUser(req);
+    await paymentStore.unlinkUserFromDevice(deviceToken, userId);
+    let nextActiveUser = activeUser ? toPublicUser(activeUser) : null;
+    if (activeUser && activeUser.id === userId) {
+      const token = extractSessionToken(req);
+      if (token) {
+        await paymentStore.deleteSession(token);
+      }
+      clearSessionCookie(res);
+      nextActiveUser = null;
+    }
+    const savedAccounts = await readSavedAccountsForToken(deviceToken);
+    res.json({ ok: true, user: nextActiveUser, savedAccounts });
   });
 
   app.post('/api/auth/logout', async (req: Request, res: Response) => {
-    const token = extractBearerToken(req);
+    if (!isAllowedMutatingRequest(req)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
+    const activeUser = await resolveAuthenticatedUser(req);
+    const token = extractSessionToken(req);
     if (token) {
       await paymentStore.deleteSession(token);
     }
-    res.json({ ok: true });
+    const deviceToken = (parseCookies(req)[DEVICE_COOKIE_NAME] ?? '').trim();
+    if (deviceToken && activeUser) {
+      await paymentStore.unlinkUserFromDevice(deviceToken, activeUser.id);
+    }
+    clearSessionCookie(res);
+    const savedAccounts = await readSavedAccountsForToken(deviceToken);
+    res.json({ ok: true, savedAccounts });
   });
 
   app.get('/api/me', async (req: Request, res: Response) => {
     const user = await resolveAuthenticatedUser(req);
     if (!user) {
-      res.status(401).json({ error: 'Not signed in.' });
+      const savedAccounts = await readSavedAccountsPayload(req);
+      res.status(401).json({ error: 'Not signed in.', savedAccounts });
       return;
     }
-    res.json({ user: toPublicUser(user) });
+    // Seamlessly upgrade Bearer-authenticated sessions to HttpOnly persistent cookies + trusted device link
+    const deviceToken = getOrCreateDeviceToken(req, res);
+    await paymentStore.linkUserToDevice(deviceToken, user.id);
+    const bearerToken = extractBearerToken(req);
+    if (bearerToken && !(parseCookies(req)[SESSION_COOKIE_NAME] ?? '').trim()) {
+      setSessionCookie(res, bearerToken);
+    }
+    const savedAccounts = await readSavedAccountsForToken(deviceToken);
+    res.json({ user: toPublicUser(user), savedAccounts });
   });
 
   app.post('/api/billing/checkout', async (req: Request, res: Response) => {
+    if (!isAllowedMutatingRequest(req)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
     const user = await resolveAuthenticatedUser(req);
     if (!user) {
       res.status(401).json({ error: 'Please sign in before upgrading to Pro.' });
@@ -1670,6 +1860,10 @@ async function createApp() {
   });
 
   app.post('/api/transcribe', async (req: Request, res: Response) => {
+    if (!isAllowedMutatingRequest(req)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
     const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {
       res.status(401).json({ error: 'Please sign in first to use voice transcription.', code: 'auth_required' });
@@ -1799,6 +1993,10 @@ async function createApp() {
   });
 
   app.post('/api/chat', async (req: Request, res: Response) => {
+    if (!isAllowedMutatingRequest(req)) {
+      res.status(403).json({ error: 'Forbidden request origin.' });
+      return;
+    }
     const authUser = await resolveAuthenticatedUser(req);
     if (!authUser) {
       res.status(401).json({ error: 'Please sign in first to use ZYROAI.', code: 'auth_required' });

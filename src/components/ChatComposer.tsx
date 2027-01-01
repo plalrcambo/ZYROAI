@@ -349,12 +349,16 @@ export function ChatComposer({
       const audioBase64 = await blobToBase64(blob);
       const mimeType = normalizeAudioMimeType(rawMimeType || blob.type || 'audio/webm');
 
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
       if (idToken) {
         headers.Authorization = `Bearer ${idToken}`;
       }
       const response = await fetch('/api/transcribe', {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({ audioBase64, mimeType }),
       });

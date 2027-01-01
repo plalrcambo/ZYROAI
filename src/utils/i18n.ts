@@ -595,6 +595,12 @@ export const SIDEBAR_COPY: Record<
     proActive: string;
     freePlan: string;
     signOut: string;
+    signOutConfirm: string;
+    switchAccount: string;
+    addAccount: string;
+    savedAccounts: string;
+    activeAccount: string;
+    removeAccount: string;
     signIn: string;
     viewPro: string;
     upgradePro: string;
@@ -620,6 +626,12 @@ export const SIDEBAR_COPY: Record<
     proActive: 'Pro Active',
     freePlan: 'Free Plan',
     signOut: 'Sign out',
+    signOutConfirm: 'Sign out of this account?',
+    switchAccount: 'Switch account',
+    addAccount: 'Add another account',
+    savedAccounts: 'Signed in on this device',
+    activeAccount: 'Active',
+    removeAccount: 'Remove',
     signIn: 'Sign In',
     viewPro: 'View Pro Plan',
     upgradePro: 'Upgrade to Pro',
@@ -644,6 +656,12 @@ export const SIDEBAR_COPY: Record<
     proActive: 'Pro កំពុងសកម្ម',
     freePlan: 'កញ្ចប់ឥតគិតថ្លៃ',
     signOut: 'ចាកចេញ',
+    signOutConfirm: 'ចង់ចាកចេញពីគណនីនេះមែនទេ?',
+    switchAccount: 'ប្តូរគណនី',
+    addAccount: 'បន្ថែមគណនីផ្សេងទៀត',
+    savedAccounts: 'គណនីកំពុងជាប់លើឧបករណ៍នេះ',
+    activeAccount: 'កំពុងប្រើ',
+    removeAccount: 'ដកចេញ',
     signIn: 'ចូលគណនី',
     viewPro: 'មើលកញ្ចប់ Pro',
     upgradePro: 'ដំឡើងទៅ Pro',
@@ -668,6 +686,13 @@ export const AUTH_COPY: Record<
     closeLabel: string;
     subtitleLogin: string;
     subtitleRegister: string;
+    subtitleAddAccount: string;
+    savedAccountsTitle: string;
+    savedAccountsHint: string;
+    rememberedTitle: string;
+    activeBadge: string;
+    removeLabel: string;
+    orUseAnother: string;
     tabLogin: string;
     tabRegister: string;
     emailLabel: string;
@@ -693,6 +718,13 @@ export const AUTH_COPY: Record<
     closeLabel: 'Close sign in dialog',
     subtitleLogin: 'Sign in to your account',
     subtitleRegister: 'Create your account',
+    subtitleAddAccount: 'Switch or add another account',
+    savedAccountsTitle: 'Signed in on this device',
+    savedAccountsHint: 'Tap an account to switch instantly',
+    rememberedTitle: 'Previously used emails',
+    activeBadge: 'Active',
+    removeLabel: 'Remove account from this device',
+    orUseAnother: 'Or sign in with another email',
     tabLogin: 'Sign In',
     tabRegister: 'Create Account',
     emailLabel: 'Gmail / Email',
@@ -717,6 +749,13 @@ export const AUTH_COPY: Record<
     closeLabel: 'បិទផ្ទាំងចូលគណនី',
     subtitleLogin: 'ចូលទៅគណនីរបស់បង',
     subtitleRegister: 'បង្កើតគណនីថ្មី',
+    subtitleAddAccount: 'ប្តូរ ឬបន្ថែមគណនីផ្សេងទៀត',
+    savedAccountsTitle: 'គណនីកំពុងជាប់លើឧបករណ៍នេះ',
+    savedAccountsHint: 'ចុចលើគណនីណាមួយដើម្បីប្តូរភ្លាមៗ',
+    rememberedTitle: 'អ៊ីមែលធ្លាប់ប្រើលើឧបករណ៍នេះ',
+    activeBadge: 'កំពុងប្រើ',
+    removeLabel: 'ដកគណនីចេញពីឧបករណ៍នេះ',
+    orUseAnother: 'ឬចូលគណនីផ្សេងទៀត',
     tabLogin: 'ចូលគណនី',
     tabRegister: 'បង្កើតគណនី',
     emailLabel: 'Gmail / អ៊ីមែល',
