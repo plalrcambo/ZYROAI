@@ -28,6 +28,7 @@ import { ChatMessageItem } from './components/ChatMessageItem';
 import { ChatComposer, type TextReferenceAttachment } from './components/ChatComposer';
 import { WelcomeIntro } from './components/WelcomeIntro';
 import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
+import { readStoredUiLang, writeStoredUiLang, type UiLang } from './utils/i18n';
 import { ProUpgradeModal } from './components/ProUpgradeModal';
 
 const SESSION_TOKEN_KEY = 'zyroai_session_token';
@@ -87,6 +88,14 @@ export default function App() {
   const [serverUser, setServerUser] = useState<AuthenticatedUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
+  const [uiLang, setUiLang] = useState<UiLang>(() => readStoredUiLang());
+
+  useEffect(() => {
+    writeStoredUiLang(uiLang);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = uiLang;
+    }
+  }, [uiLang]);
 
   // Restore saved email/password session automatically across reloads & returning visits
   useEffect(() => {
@@ -698,6 +707,8 @@ export default function App() {
     return (
       <>
         <WelcomeIntro
+          lang={uiLang}
+          onChangeLang={setUiLang}
           userEmail={currentUser?.email ?? null}
           onStartChat={() => requestEnterChat('auto')}
           onStartCode={() => requestEnterChat('code')}
@@ -706,6 +717,7 @@ export default function App() {
         />
         <AuthModal
           open={authModalOpen}
+          lang={uiLang}
           onClose={() => {
             setPendingEntryMode(null);
             setAuthModalOpen(false);
@@ -732,6 +744,8 @@ export default function App() {
         isDesktopOpen={desktopSidebarOpen}
         isMobileOpen={mobileDrawerOpen}
         user={currentUser}
+        lang={uiLang}
+        onChangeLang={setUiLang}
         onCloseMobile={() => setMobileDrawerOpen(false)}
         onCloseDesktop={() => setDesktopSidebarOpen(false)}
         onGoHome={() => setShowIntro(true)}
@@ -890,6 +904,7 @@ export default function App() {
 
       <AuthModal
         open={authModalOpen}
+        lang={uiLang}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthenticated}
       />

@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, Lock, Mail, X } from 'lucide-react';
 import zyroIcon from '../assets/images/zyroai_site_icon_1798559063728.jpg';
 import { isValidEmail } from '../utils/plans';
+import { AUTH_COPY, type UiLang } from '../utils/i18n';
 
 export interface AuthenticatedUser {
   id: string;
@@ -15,11 +16,13 @@ export interface AuthenticatedUser {
 
 interface AuthModalProps {
   open: boolean;
+  lang?: UiLang;
   onClose: () => void;
   onAuthenticated?: (user: AuthenticatedUser, token: string) => void;
 }
 
-export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
+export function AuthModal({ open, lang = 'en', onClose, onAuthenticated }: AuthModalProps) {
+  const t = AUTH_COPY[lang];
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -50,15 +53,15 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
 
     const normalizedEmail = email.trim().toLowerCase();
     if (!isValidEmail(normalizedEmail)) {
-      setError('Please enter a valid Gmail or email address.');
+      setError(t.invalidEmail);
       return;
     }
     if (mode === 'register' && password.length < 6) {
-      setError('Password must be at least 6 characters.');
+      setError(t.shortPassword);
       return;
     }
     if (!password) {
-      setError('Please enter your password.');
+      setError(t.missingPassword);
       return;
     }
 
@@ -82,22 +85,22 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
         if (mode === 'register' && payload.code === 'email_exists') {
           setMode('login');
           setPassword('');
-          setNotice('This email is already registered. Enter your password to sign in.');
+          setNotice(t.existsNotice);
           window.setTimeout(() => passwordInputRef.current?.focus(), 0);
           return;
         }
         if (mode === 'login' && payload.code === 'account_not_found') {
           setMode('register');
-          setNotice('No account found for this email yet. Set a password to create one.');
+          setNotice(t.notFoundNotice);
           window.setTimeout(() => passwordInputRef.current?.focus(), 0);
           return;
         }
-        setError(payload.error || 'Could not complete sign in. Please try again.');
+        setError(payload.error || t.genericError);
         return;
       }
 
       if (!payload.token || !payload.user) {
-        setError('Could not start your session. Please try again.');
+        setError(t.sessionError);
         return;
       }
 
@@ -105,7 +108,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
       onAuthenticated?.(payload.user, payload.token);
       onClose();
     } catch {
-      setError('Network error. Please check your connection and try again.');
+      setError(t.networkError);
     } finally {
       setSubmitting(false);
     }
@@ -126,7 +129,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
         <button
           type="button"
           onClick={handleClose}
-          aria-label="Close sign in dialog"
+          aria-label={t.closeLabel}
           className="absolute right-4 top-4 w-9 h-9 rounded-full inline-flex items-center justify-center text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors cursor-pointer"
         >
           <X className="w-4 h-4" aria-hidden="true" />
@@ -152,7 +155,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
             </span>
           </h2>
           <p className="text-[0.86rem] text-[#4B5563]">
-            {mode === 'login' ? 'Sign in to your account' : 'Create your account'}
+            {mode === 'login' ? t.subtitleLogin : t.subtitleRegister}
           </p>
         </div>
 
@@ -168,7 +171,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                   : 'text-[#6B7280] hover:text-[#111827]'
               }`}
             >
-              Sign In
+              {t.tabLogin}
             </button>
             <button
               type="button"
@@ -179,7 +182,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                   : 'text-[#6B7280] hover:text-[#111827]'
               }`}
             >
-              Create Account
+              {t.tabRegister}
             </button>
           </div>
 
@@ -189,7 +192,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                 htmlFor="zyro-auth-email"
                 className="block text-[0.8rem] font-semibold text-[#374151]"
               >
-                Gmail / Email
+                {t.emailLabel}
               </label>
               <div className="relative">
                 <Mail
@@ -213,7 +216,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                 htmlFor="zyro-auth-password"
                 className="block text-[0.8rem] font-semibold text-[#374151]"
               >
-                Password
+                {t.passwordLabel}
               </label>
               <div className="relative">
                 <Lock
@@ -227,13 +230,15 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                   autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'Minimum 6 characters' : 'Enter your password'}
+                  placeholder={
+                    mode === 'register' ? t.passwordPlaceholderRegister : t.passwordPlaceholderLogin
+                  }
                   className="w-full h-11 pl-10 pr-10 rounded-xl border border-[#D1D5DB] bg-white text-[0.9rem] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#0284C7] focus:outline-none focus:ring-2 focus:ring-[#BAE6FD]"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? t.hidePassword : t.showPassword}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] cursor-pointer"
                 >
                   {showPassword ? (
@@ -266,10 +271,10 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
               className="btn-hd-primary w-full h-11 text-[0.92rem] rounded-xl cursor-pointer disabled:opacity-60"
             >
               {submitting
-                ? 'Please wait…'
+                ? t.submitWait
                 : mode === 'login'
-                  ? 'Sign In'
-                  : 'Create Account & Sign In'}
+                  ? t.submitLogin
+                  : t.submitRegister}
             </button>
           </form>
         </div>

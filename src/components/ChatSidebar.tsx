@@ -17,6 +17,8 @@ import { filterConversations } from '../utils/chatStorage';
 import type { AuthenticatedUser } from './AuthModal';
 import { ProAvatar } from './ProAvatar';
 import { ZyroLogo } from './ZyroLogo';
+import { CambodiaFlag, UsFlag } from './FlagIcons';
+import { SIDEBAR_COPY, type UiLang } from '../utils/i18n';
 
 interface ChatSidebarProps {
   conversations: ChatConversation[];
@@ -24,6 +26,8 @@ interface ChatSidebarProps {
   isDesktopOpen: boolean;
   isMobileOpen: boolean;
   user: AuthenticatedUser | null;
+  lang: UiLang;
+  onChangeLang: (lang: UiLang) => void;
   onCloseMobile: () => void;
   onCloseDesktop: () => void;
   onGoHome: () => void;
@@ -42,6 +46,8 @@ export function ChatSidebar({
   isDesktopOpen,
   isMobileOpen,
   user,
+  lang,
+  onChangeLang,
   onCloseMobile,
   onCloseDesktop,
   onGoHome,
@@ -53,6 +59,7 @@ export function ChatSidebar({
   onOpenUpgrade,
   onSignOut,
 }: ChatSidebarProps) {
+  const t = SIDEBAR_COPY[lang];
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [settingsExpanded, setSettingsExpanded] = useState(true);
@@ -84,7 +91,7 @@ export function ChatSidebar({
             if (window.innerWidth >= 1024) onCloseDesktop();
             onCloseMobile();
           }}
-          aria-label="Close menu"
+          aria-label={t.closeMenu}
           className="w-8 h-8 rounded-full inline-flex items-center justify-center text-[#6B7280] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors cursor-pointer shrink-0"
         >
           <X className="w-4 h-4" aria-hidden="true" />
@@ -95,7 +102,7 @@ export function ChatSidebar({
       <div className="flex-1 overflow-y-auto overflow-x-hidden chat-scroll px-3.5 py-3 space-y-3">
         {/* 1. Settings & Account (first inside menu as requested) */}
         <section
-          aria-label="Settings and account"
+          aria-label={t.settings}
           className="rounded-2xl bg-white border border-[#E5E7EB] overflow-hidden shadow-[0_2px_8px_rgba(15,23,42,0.04)]"
         >
           <button
@@ -106,7 +113,7 @@ export function ChatSidebar({
           >
             <div className="flex items-center gap-2 min-w-0">
               <Settings className="w-4 h-4 text-[#374151] shrink-0" aria-hidden="true" />
-              <span className="text-[0.86rem] font-bold text-[#0F172A]">Settings</span>
+              <span className="text-[0.86rem] font-bold text-[#0F172A]">{t.settings}</span>
             </div>
             <ChevronDown
               className={`w-4 h-4 text-[#6B7280] transition-transform duration-150 shrink-0 ${
@@ -118,7 +125,7 @@ export function ChatSidebar({
 
           {settingsExpanded && (
             <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-[#F3F4F6]">
-              {/* Account / Google Sign-In */}
+              {/* Account */}
               {user ? (
                 <div className="flex items-center gap-2.5 pt-1">
                   <ProAvatar
@@ -135,11 +142,7 @@ export function ChatSidebar({
                     </p>
                     <p className="text-[0.7rem] text-[#6B7280] truncate">{user.email}</p>
                     <p className="text-[0.68rem] font-semibold text-[#0369A1]">
-                      {user.isAdmin
-                        ? 'Admin · Free Pro'
-                        : user.isPro
-                          ? 'Pro Active'
-                          : 'Free Plan'}
+                      {user.isAdmin ? t.adminPro : user.isPro ? t.proActive : t.freePlan}
                     </p>
                   </div>
                   <button
@@ -148,8 +151,8 @@ export function ChatSidebar({
                       onSignOut();
                       onCloseMobile();
                     }}
-                    aria-label="Sign out"
-                    title="Sign out"
+                    aria-label={t.signOut}
+                    title={t.signOut}
                     className="w-8 h-8 rounded-lg border border-[#E5E7EB] inline-flex items-center justify-center text-[#6B7280] hover:text-[#DC2626] hover:bg-[#FEF2F2] transition-colors cursor-pointer shrink-0"
                   >
                     <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
@@ -165,7 +168,7 @@ export function ChatSidebar({
                   className="mt-1 w-full h-9 px-3 rounded-xl border border-[#D1D5DB] bg-[#F9FAFB] hover:bg-[#F3F4F6] text-[0.82rem] font-bold text-[#0F172A] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <LogIn className="w-3.5 h-3.5 text-[#0284C7]" aria-hidden="true" />
-                  <span>Sign In</span>
+                  <span>{t.signIn}</span>
                 </button>
               )}
 
@@ -179,8 +182,39 @@ export function ChatSidebar({
                 className="btn-hd-banana w-full h-10 px-3 text-[0.82rem] inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
                 <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{user?.isPro ? 'View Pro Plan' : 'Upgrade to Pro'}</span>
+                <span>{user?.isPro ? t.viewPro : t.upgradePro}</span>
               </button>
+
+              {/* Bilingual Flag Language Switcher */}
+              <div className="pt-1.5 border-t border-[#F3F4F6] space-y-1.5">
+                <p className="px-1 text-[0.7rem] font-semibold text-[#6B7280]">{t.language}</p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeLang('en')}
+                    className={`h-8 px-2 rounded-lg text-[0.78rem] font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                      lang === 'en'
+                        ? 'bg-[#EFF6FF] border-[#0A6CFF]/50 text-[#0A6CFF]'
+                        : 'bg-white border-[#E5E7EB] text-[#374151] hover:bg-[#F9FAFB]'
+                    }`}
+                  >
+                    <UsFlag className="w-4 h-3" />
+                    <span>English</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeLang('km')}
+                    className={`h-8 px-2 rounded-lg text-[0.78rem] font-semibold inline-flex items-center justify-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap ${
+                      lang === 'km'
+                        ? 'bg-[#EFF6FF] border-[#0A6CFF]/50 text-[#0A6CFF]'
+                        : 'bg-white border-[#E5E7EB] text-[#374151] hover:bg-[#F9FAFB]'
+                    }`}
+                  >
+                    <CambodiaFlag className="w-4 h-3" />
+                    <span>ខ្មែរ</span>
+                  </button>
+                </div>
+              </div>
 
               {/* Workspace actions: Exit to Home & Clear all */}
               <div className="pt-1.5 border-t border-[#F3F4F6] space-y-1.5">
@@ -193,14 +227,14 @@ export function ChatSidebar({
                   className="w-full h-8 px-2.5 rounded-lg text-[0.78rem] font-semibold text-[#374151] hover:bg-[#F3F4F6] inline-flex items-center gap-2 transition-colors cursor-pointer"
                 >
                   <Home className="w-3.5 h-3.5 text-[#6B7280]" aria-hidden="true" />
-                  <span>Exit to Home</span>
+                  <span>{t.exitHome}</span>
                 </button>
 
                 {conversations.length > 0 && (
                   confirmClearAll ? (
                     <div className="flex items-center justify-between gap-1.5 rounded-lg bg-[#FEF2F2] border border-[#FECACA] px-2.5 py-1.5">
                       <span className="text-[0.72rem] font-semibold text-[#991B1B]">
-                        Clear all ({conversations.length})?
+                        {t.clearAllAsk} ({conversations.length})?
                       </span>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
@@ -212,14 +246,14 @@ export function ChatSidebar({
                           }}
                           className="px-2 py-0.5 rounded-md bg-[#DC2626] text-white text-[0.7rem] font-bold cursor-pointer"
                         >
-                          Yes
+                          {t.yes}
                         </button>
                         <button
                           type="button"
                           onClick={() => setConfirmClearAll(false)}
                           className="px-2 py-0.5 rounded-md bg-white border border-[#E5E7EB] text-[#374151] text-[0.7rem] font-semibold cursor-pointer"
                         >
-                          No
+                          {t.no}
                         </button>
                       </div>
                     </div>
@@ -230,7 +264,7 @@ export function ChatSidebar({
                       className="w-full h-8 px-2.5 rounded-lg text-[0.78rem] font-semibold text-[#DC2626] hover:bg-[#FEF2F2] inline-flex items-center gap-2 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Clear chat history</span>
+                      <span>{t.clearHistory}</span>
                     </button>
                   )
                 )}
@@ -249,7 +283,7 @@ export function ChatSidebar({
           className="btn-hd-primary w-full h-10 px-4 inline-flex items-center justify-center gap-2 text-[0.88rem] whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#58CC02] focus-visible:ring-offset-2"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
-          <span>New Chat</span>
+          <span>{t.newChat}</span>
         </button>
 
         {/* 3. Search box */}
@@ -259,14 +293,14 @@ export function ChatSidebar({
             aria-hidden="true"
           />
           <label htmlFor="chat-search-input" className="sr-only">
-            Search conversations
+            {t.searchLabel}
           </label>
           <input
             id="chat-search-input"
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search chats…"
+            placeholder={t.searchPlaceholder}
             className="w-full h-9 pl-9 pr-3 rounded-full bg-white border border-[#E5E7EB] text-[0.84rem] text-[#111827] placeholder:text-[#9CA3AF] focus:border-[#58CC02] focus:outline-none"
           />
         </div>
@@ -274,14 +308,12 @@ export function ChatSidebar({
         {/* 4. Conversation list */}
         <div className="pt-1">
           <p className="px-2 pb-2 text-[0.72rem] font-bold uppercase tracking-wider text-[#3B8700]/80">
-            Chats ({filtered.length})
+            {t.chatsHeading} ({filtered.length})
           </p>
 
           {filtered.length === 0 ? (
             <p className="px-2.5 py-5 text-[0.82rem] text-[#6B7280] text-center leading-[1.55]">
-              {conversations.length === 0
-                ? 'No conversations yet. Ask your first question!'
-                : 'No matching chats found.'}
+              {conversations.length === 0 ? t.noChats : t.noMatches}
             </p>
           ) : (
             <ul className="space-y-1.5">
@@ -332,14 +364,14 @@ export function ChatSidebar({
                             }}
                             className="px-2 py-0.5 bg-[#DC2626] text-white text-[0.7rem] font-bold rounded-full cursor-pointer whitespace-nowrap"
                           >
-                            Delete
+                            {t.deleteBtn}
                           </button>
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
                             className="px-2 py-0.5 bg-[#F3F4F6] text-[#374151] text-[0.7rem] font-semibold rounded-full cursor-pointer whitespace-nowrap"
                           >
-                            No
+                            {t.no}
                           </button>
                         </div>
                       ) : (
