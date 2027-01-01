@@ -29,7 +29,6 @@ import { ChatComposer, type TextReferenceAttachment } from './components/ChatCom
 import { WelcomeIntro } from './components/WelcomeIntro';
 import { AuthModal, type AuthenticatedUser } from './components/AuthModal';
 import { ProUpgradeModal } from './components/ProUpgradeModal';
-import type { KhmerFontOption } from './components/FirebaseProvider';
 
 const SESSION_TOKEN_KEY = 'zyroai_session_token';
 
@@ -88,11 +87,6 @@ export default function App() {
   const [serverUser, setServerUser] = useState<AuthenticatedUser | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
-  const [khmerFont, setKhmerFont] = useState<KhmerFontOption>(() => {
-    if (typeof window === 'undefined') return 'google-sans';
-    const saved = window.localStorage.getItem('zyroai_khmer_font');
-    return saved === 'kantumruy' || saved === 'noto-khmer' ? saved : 'google-sans';
-  });
 
   // Restore saved email/password session automatically across reloads & returning visits
   useEffect(() => {
@@ -145,18 +139,14 @@ export default function App() {
     }
   }, [isPro, assistantMode]);
 
-  const handleKhmerFontChange = (nextFont: KhmerFontOption) => {
-    setKhmerFont(nextFont);
-  };
-
   useEffect(() => {
-    document.documentElement.dataset.khmerFont = khmerFont;
+    document.documentElement.dataset.khmerFont = 'google-sans';
     try {
-      window.localStorage.setItem('zyroai_khmer_font', khmerFont);
+      window.localStorage.setItem('zyroai_khmer_font', 'google-sans');
     } catch {
       // Ignore storage errors
     }
-  }, [khmerFont]);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -742,7 +732,6 @@ export default function App() {
         isDesktopOpen={desktopSidebarOpen}
         isMobileOpen={mobileDrawerOpen}
         user={currentUser}
-        khmerFont={khmerFont}
         onCloseMobile={() => setMobileDrawerOpen(false)}
         onCloseDesktop={() => setDesktopSidebarOpen(false)}
         onGoHome={() => setShowIntro(true)}
@@ -753,7 +742,6 @@ export default function App() {
         onOpenAuth={() => setAuthModalOpen(true)}
         onOpenUpgrade={() => setProModalOpen(true)}
         onSignOut={handleSignOut}
-        onKhmerFontChange={handleKhmerFontChange}
       />
 
       <div className="flex-1 min-w-0 flex flex-col h-full bg-pastel-ambient">

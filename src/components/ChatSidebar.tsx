@@ -10,13 +10,11 @@ import {
   Search,
   Settings,
   Trash2,
-  Type,
   X,
 } from 'lucide-react';
 import { formatShortDate, type ChatConversation } from '../types';
 import { filterConversations } from '../utils/chatStorage';
 import type { AuthenticatedUser } from './AuthModal';
-import type { KhmerFontOption } from './FirebaseProvider';
 import { ProAvatar } from './ProAvatar';
 import { ZyroLogo } from './ZyroLogo';
 
@@ -26,7 +24,6 @@ interface ChatSidebarProps {
   isDesktopOpen: boolean;
   isMobileOpen: boolean;
   user: AuthenticatedUser | null;
-  khmerFont: KhmerFontOption;
   onCloseMobile: () => void;
   onCloseDesktop: () => void;
   onGoHome: () => void;
@@ -37,14 +34,7 @@ interface ChatSidebarProps {
   onOpenAuth: () => void;
   onOpenUpgrade: () => void;
   onSignOut: () => void;
-  onKhmerFontChange: (font: KhmerFontOption) => void;
 }
-
-const FONT_OPTIONS: Array<{ id: KhmerFontOption; label: string }> = [
-  { id: 'google-sans', label: 'Google Sans' },
-  { id: 'kantumruy', label: 'Kantumruy Pro' },
-  { id: 'noto-khmer', label: 'Noto Sans Khmer' },
-];
 
 export function ChatSidebar({
   conversations,
@@ -52,7 +42,6 @@ export function ChatSidebar({
   isDesktopOpen,
   isMobileOpen,
   user,
-  khmerFont,
   onCloseMobile,
   onCloseDesktop,
   onGoHome,
@@ -63,7 +52,6 @@ export function ChatSidebar({
   onOpenAuth,
   onOpenUpgrade,
   onSignOut,
-  onKhmerFontChange,
 }: ChatSidebarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -193,36 +181,6 @@ export function ChatSidebar({
                 <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{user?.isPro ? 'View Pro Plan' : 'Upgrade to Pro'}</span>
               </button>
-
-              {/* Khmer & Code Font Switcher */}
-              <div className="space-y-1.5 pt-0.5">
-                <div className="flex items-center gap-1.5 text-[0.7rem] font-bold uppercase tracking-wider text-[#64748B]">
-                  <Type className="w-3 h-3" aria-hidden="true" />
-                  <span>Font</span>
-                </div>
-                <div className="grid grid-cols-1 gap-1">
-                  {FONT_OPTIONS.map((opt) => {
-                    const active = khmerFont === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onKhmerFontChange(opt.id)}
-                        className={`w-full px-2.5 py-1.5 rounded-lg text-left text-[0.78rem] font-semibold flex items-center justify-between transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#ECFCCB] text-[#1A3A00] border border-[#84CC16]'
-                            : 'bg-[#F9FAFB] text-[#374151] border border-transparent hover:bg-[#F3F4F6]'
-                        }`}
-                      >
-                        <span className="truncate">{opt.label}</span>
-                        {active && (
-                          <span className="text-[0.65rem] font-bold text-[#3F6212]">Active</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
               {/* Workspace actions: Exit to Home & Clear all */}
               <div className="pt-1.5 border-t border-[#F3F4F6] space-y-1.5">
