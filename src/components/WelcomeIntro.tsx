@@ -157,7 +157,7 @@ export function WelcomeIntro({
     <div className="min-h-[100dvh] w-full bg-editorial-grid text-[#0F172A] flex flex-col overflow-x-clip">
       {/* Clean 3-Zone Top Navigation Bar */}
       <header className="w-full border-b border-slate-200/80 bg-white/85 backdrop-blur-md sticky top-0 z-30">
-        <div className="max-w-[1160px] mx-auto px-3 sm:px-6 h-[52px] sm:h-[68px] flex items-center justify-between gap-2 sm:gap-8">
+        <div className="max-w-[1160px] mx-auto px-3 sm:px-6 h-[44px] sm:h-[68px] flex items-center justify-between gap-2 sm:gap-8">
           {/* Zone 1: Brand Wordmark */}
           <a
             href="#top"
@@ -212,16 +212,16 @@ export function WelcomeIntro({
             <LanguageToggleButton
               lang={lang}
               onToggle={onChangeLang}
-              className="h-8 sm:h-9 px-2 sm:px-2.5 text-[0.74rem] sm:text-[0.8rem]"
+              className="h-7 sm:h-9 px-2 sm:px-2.5 text-[0.8rem]"
             />
             <button
               type="button"
               onClick={onStartChat}
-              className="btn-zyro-blue h-8 sm:h-10 px-3 sm:px-5 rounded-full text-[0.76rem] sm:text-[0.88rem] inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-zyro-blue h-7 sm:h-10 px-2.5 sm:px-5 rounded-full text-[0.8rem] sm:text-[0.88rem] inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span className="hidden sm:inline">{t.navOpenChat}</span>
               <span className="sm:hidden">{lang === 'km' ? 'ចាប់ផ្ដើម' : 'Chat'}</span>
-              <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+              <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -231,42 +231,43 @@ export function WelcomeIntro({
         {/* Framed Editorial Center Column with Dashed Vertical Architectural Guides */}
         <div className="relative max-w-[1160px] mx-auto border-x border-dashed border-slate-200/90">
           {/* Hero Section */}
-          <section className="px-3.5 sm:px-10 pt-7 pb-6 sm:pt-20 sm:pb-16 text-center">
-            <h1 className="mx-auto max-w-[840px] text-[clamp(1.48rem,4.7vw,3.65rem)] font-extrabold leading-[1.2] sm:leading-[1.18] tracking-[-0.03em] text-[#0F172A] [text-wrap:balance]">
+          <section className="px-3 sm:px-10 pt-5 pb-5 sm:pt-20 sm:pb-16 text-center">
+            <h1 className="mx-auto max-w-[840px] text-[clamp(1.42rem,4.7vw,3.65rem)] font-extrabold leading-[1.24] sm:leading-[1.18] tracking-[-0.03em] text-[#0F172A] [text-wrap:balance]">
               {t.heroLine1}
               <span className="bg-gradient-to-r from-[#0A6CFF] via-[#0284C7] to-[#059669] bg-clip-text text-transparent">
                 {t.heroHighlight}
               </span>
             </h1>
 
-            <p className="mx-auto mt-3 sm:mt-5 max-w-[620px] text-[0.8rem] sm:text-[1.08rem] leading-[1.6] sm:leading-[1.75] text-slate-600">
+            <p className="mx-auto mt-2.5 sm:mt-5 max-w-[620px] text-[0.86rem] sm:text-[1.08rem] leading-[1.6] sm:leading-[1.75] text-slate-600">
               {t.heroDesc}
             </p>
 
-            {/* Dual Centered Action Buttons */}
-            <div className="mt-5 sm:mt-8 flex flex-wrap items-center justify-center gap-2 sm:gap-3.5">
+            {/* Dual Centered Action Buttons (side-by-side on mobile!) */}
+            <div className="mt-4 sm:mt-8 flex flex-row items-center justify-center gap-2 sm:gap-3.5">
               <button
                 type="button"
                 onClick={onStartChat}
-                className="btn-zyro-blue h-9.5 sm:h-12 px-4 sm:px-7 rounded-xl text-[0.78rem] sm:text-[0.95rem] inline-flex items-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer"
+                className="btn-zyro-blue h-9 sm:h-12 px-3 sm:px-7 rounded-xl text-[0.82rem] sm:text-[0.95rem] inline-flex items-center justify-center gap-1 sm:gap-2 whitespace-nowrap cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+                <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
                 <span>{t.ctaPrimary}</span>
-                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+                <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
               </button>
 
               <button
                 type="button"
                 onClick={onStartCode}
-                className="h-9.5 sm:h-12 px-3.5 sm:px-6 rounded-xl bg-white border border-slate-200 text-[#0F172A] text-[0.78rem] sm:text-[0.94rem] font-semibold inline-flex items-center gap-1.5 sm:gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap cursor-pointer"
+                className="h-9 sm:h-12 px-3 sm:px-6 rounded-xl bg-white border border-slate-200 text-[#0F172A] text-[0.82rem] sm:text-[0.94rem] font-semibold inline-flex items-center justify-center gap-1 sm:gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:bg-slate-50 hover:border-slate-300 transition-colors whitespace-nowrap cursor-pointer"
               >
-                <Code2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A6CFF]" aria-hidden="true" />
-                <span>{t.ctaSecondary}</span>
+                <Code2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#0A6CFF] shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">{t.ctaSecondary}</span>
+                <span className="sm:hidden">{lang === 'km' ? 'សរសេរកូដ & វេប' : 'Code & Web'}</span>
               </button>
             </div>
 
             {/* Quiet Unboxed Metadata Line */}
-            <div className="mt-3.5 sm:mt-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[0.68rem] sm:text-[0.8rem] text-slate-500">
+            <div className="mt-3 sm:mt-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 text-[0.76rem] sm:text-[0.8rem] text-slate-500">
               <span>{t.trustItems[0]}</span>
               <span aria-hidden="true">·</span>
               <span>{t.trustItems[1]}</span>

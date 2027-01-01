@@ -516,13 +516,13 @@ export function ProUpgradeModal({
             )}
 
             {/* Authentic KHQR Ticket Card */}
-            <div className="w-full max-w-[288px] sm:max-w-[312px] rounded-[20px] bg-white shadow-[0_26px_70px_-18px_rgba(15,23,42,0.22),0_2px_10px_rgba(15,23,42,0.06)] border border-slate-200/80 overflow-hidden relative">
+            <div className="w-full max-w-[248px] sm:max-w-[312px] rounded-[18px] sm:rounded-[20px] bg-white shadow-[0_26px_70px_-18px_rgba(15,23,42,0.22),0_2px_10px_rgba(15,23,42,0.06)] border border-slate-200/80 overflow-hidden relative">
               {/* Signature KHQR Red Header + Diagonal Fold Cutout */}
-              <div className="relative h-[48px] bg-[#E1232E] flex items-center justify-center px-4">
+              <div className="relative h-[42px] sm:h-[48px] bg-[#E1232E] flex items-center justify-center px-4">
                 {/* Centered bold KHQR wordmark */}
                 <span
                   id="zyro-pro-title"
-                  className="text-white font-extrabold tracking-[0.14em] text-[1.12rem] leading-none select-none font-sans"
+                  className="text-white font-extrabold tracking-[0.14em] text-[1.08rem] sm:text-[1.12rem] leading-none select-none font-sans"
                 >
                   KHQR
                 </span>
@@ -531,8 +531,8 @@ export function ProUpgradeModal({
                 {countdown && (
                   <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-white text-[0.74rem] font-bold tabular-nums">
                     <svg
-                      width="17"
-                      height="17"
+                      width="16"
+                      height="16"
                       viewBox="0 0 18 18"
                       className="-rotate-90"
                       aria-hidden="true"
@@ -564,10 +564,10 @@ export function ProUpgradeModal({
 
                 {/* Subtle diagonal red folded corner accent at bottom-right matching official KHQR style */}
                 <svg
-                  width="24"
-                  height="24"
+                  width="22"
+                  height="22"
                   viewBox="0 0 24 24"
-                  className="absolute right-0 -bottom-[24px] text-[#E1232E] pointer-events-none"
+                  className="absolute right-0 -bottom-[22px] text-[#E1232E] pointer-events-none"
                   aria-hidden="true"
                 >
                   <path d="M0 0 L24 0 L24 24 Z" fill="currentColor" />
@@ -575,7 +575,7 @@ export function ProUpgradeModal({
               </div>
 
               {/* Merchant & Plan Amount Section */}
-              <div className="px-5 pt-4 pb-3.5 text-left">
+              <div className="px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 sm:pb-3.5 text-left">
                 <div className="text-[0.72rem] font-semibold text-slate-500 tracking-wide">
                   ZYROAI Pro ·{' '}
                   {isKm
@@ -586,7 +586,7 @@ export function ProUpgradeModal({
                         : '1 ឆ្នាំ'
                     : activePlan.label}
                 </div>
-                <div className="mt-0.5 text-[1.48rem] sm:text-[1.6rem] font-extrabold text-[#0F172A] tracking-[-0.03em] leading-tight tabular-nums">
+                <div className="mt-0.5 text-[1.45rem] sm:text-[1.6rem] font-extrabold text-[#0F172A] tracking-[-0.03em] leading-tight tabular-nums">
                   {formatMoney(
                     activeOrder.displayAmount ?? activeOrder.expectedAmount,
                     activeOrder.displayCurrency ?? activeOrder.expectedCurrency
@@ -606,10 +606,10 @@ export function ProUpgradeModal({
               <div className="border-t border-dashed border-slate-300/90 mx-0" />
 
               {/* QR Display Area with Blur Overlay on Scanned / Expired */}
-              <div className="relative px-5 py-5 sm:py-6 flex items-center justify-center bg-white">
+              <div className="relative px-4 sm:px-5 py-4 sm:py-6 flex items-center justify-center bg-white">
                 {safeQrSvgUrl ? (
                   <div
-                    className={`w-[220px] sm:w-[236px] aspect-square overflow-hidden flex items-center justify-center transition-all duration-300 ${
+                    className={`w-[186px] sm:w-[236px] aspect-square overflow-hidden flex items-center justify-center transition-all duration-300 ${
                       isScanned || isExpired ? 'blur-[7px] scale-[0.96] opacity-40 select-none' : ''
                     }`}
                   >

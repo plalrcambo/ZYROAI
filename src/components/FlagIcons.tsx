@@ -94,11 +94,15 @@ export function LanguageToggleButton({
       onClick={() => onToggle(nextLang)}
       aria-label={ariaLabel}
       title={ariaLabel}
-      className={`inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-slate-300 text-[#0F172A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0A6CFF] ${className}`}
+      className={`inline-flex items-center gap-1 sm:gap-1.5 h-7 sm:h-9 px-2 sm:px-2.5 rounded-lg border border-slate-200/90 bg-white hover:bg-slate-50 hover:border-slate-300 text-[#0F172A] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#0A6CFF] ${className}`}
     >
-      {lang === 'km' ? <CambodiaFlag /> : <UsFlag />}
+      {lang === 'km' ? (
+        <CambodiaFlag className="w-4 h-3 sm:w-5 sm:h-3.5" />
+      ) : (
+        <UsFlag className="w-4 h-3 sm:w-5 sm:h-3.5" />
+      )}
       {showLabel && (
-        <span className="text-[0.8rem] font-semibold leading-none">
+        <span className="text-[0.82rem] sm:text-[0.8rem] font-semibold leading-none">
           {lang === 'km' ? 'ខ្មែរ' : 'EN'}
         </span>
       )}

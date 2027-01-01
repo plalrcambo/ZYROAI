@@ -6,9 +6,9 @@ interface ZyroLogoProps {
 }
 
 const SIZE_MAP = {
-  sm: { box: 'w-7 h-7 rounded-[8px]', text: 'text-[1.08rem]', gap: 'gap-2' },
-  md: { box: 'w-8 h-8 rounded-[10px]', text: 'text-[1.22rem]', gap: 'gap-2.5' },
-  lg: { box: 'w-10 h-10 rounded-[12px]', text: 'text-[1.42rem]', gap: 'gap-3' },
+  sm: { box: 'w-6 h-6 sm:w-7 sm:h-7 rounded-[7px] sm:rounded-[8px]', text: 'text-[0.95rem] sm:text-[1.08rem]', gap: 'gap-1.5 sm:gap-2' },
+  md: { box: 'w-7 h-7 sm:w-8 sm:h-8 rounded-[8px] sm:rounded-[10px]', text: 'text-[1.05rem] sm:text-[1.22rem]', gap: 'gap-2 sm:gap-2.5' },
+  lg: { box: 'w-7 h-7 sm:w-10 sm:h-10 rounded-[8px] sm:rounded-[12px]', text: 'text-[1.15rem] sm:text-[1.42rem]', gap: 'gap-1.5 sm:gap-3' },
 };
 
 export function ZyroLogo({ size = 'md', className = '' }: ZyroLogoProps) {
