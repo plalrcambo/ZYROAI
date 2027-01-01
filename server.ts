@@ -928,13 +928,63 @@ async function generateFreeImage(userPrompt: string): Promise<{
   const clean = (userPrompt ?? '').trim();
   if (!clean) return null;
 
-  // Logos, brand marks & emblems ALWAYS use the crisp vector Brand Studio engine
-  // (never random free diffusion models that hallucinate animals or watermarks).
-  if (isLogoDesignPrompt(clean)) {
+  const isLogo = isLogoDesignPrompt(clean);
+  const dims = isLogo
+    ? { width: 1024, height: 1024, aspectLabel: '1:1' }
+    : resolveImageDimensions(clean);
+
+  const shortTitle = stripThaiCharacters(clean).slice(0, 60) || (isLogo ? 'Custom Brand Logo' : 'AI Generated Image');
+
+  // For logo / brand mark requests: generate a REAL studio raster logo image FIRST
+  // (Flux HD -> Turbo), and only fall back to vector SVG <img> if both raster engines fail.
+  if (isLogo) {
+    let logoPrompt = `minimalist modern brand logo design, clean centered geometric icon, crisp studio typography, solid white background, flat professional vector-style graphic identity, no mockup, no watermark, ${clean.slice(0, 180)}`;
+    try {
+      const res = await ai.interactions.create({
+        model: MODEL_NAME,
+        input: `You are a senior brand identity director. Convert this logo request (Khmer, English, or other language) into ONE concise English image-generation prompt (35-60 words) for a real minimalist studio LOGO IMAGE.\n\nSTRICT RULES:\n- Preserve the EXACT brand name spelled letter-for-letter in quotes if the user provided one (e.g. "ZYROAI").\n- Describe a crisp, modern, centered geometric emblem/icon matching the exact industry (e.g. AI/tech = sleek geometric monogram/circuit spark; concrete/construction = bold isometric monolith block; coffee = minimalist cup/bean).\n- Specify flat/satin professional graphic design on a clean pure solid white or soft light studio background, harmonious 2-3 color gradient palette.\n- Explicitly forbid photo mockups, t-shirts, business cards, paper textures, random animals, clutter, and watermarks.\n- Return ONLY the plain English prompt.\n\nRequest: ${clean.slice(0, 400)}`,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      });
+      const out = (res.output_text ?? '').replace(/["'`\n\r]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (out.length >= 16) logoPrompt = out.slice(0, 420);
+    } catch {
+      // Keep clean default logoPrompt
+    }
+
+    const fluxLogo = await fetchPollinationsImage(logoPrompt, dims.width, dims.height, 'flux', 24000);
+    if (fluxLogo) {
+      return {
+        image: {
+          url: fluxLogo.dataUrl,
+          thumbUrl: fluxLogo.dataUrl,
+          title: shortTitle,
+          credit: `ZYROAI Brand Studio · HD · ${dims.aspectLabel}`,
+          isGenerated: true,
+        },
+        engine: 'ZYROAI Brand Studio (Flux HD)',
+        enhancedPrompt: logoPrompt,
+      };
+    }
+
+    const turboLogo = await fetchPollinationsImage(logoPrompt, dims.width, dims.height, 'turbo', 16000);
+    if (turboLogo) {
+      return {
+        image: {
+          url: turboLogo.dataUrl,
+          thumbUrl: turboLogo.dataUrl,
+          title: shortTitle,
+          credit: `ZYROAI Brand Studio · ${dims.aspectLabel}`,
+          isGenerated: true,
+        },
+        engine: 'ZYROAI Brand Studio (Turbo)',
+        enhancedPrompt: logoPrompt,
+      };
+    }
+
+    // Safe fallback rendered as <img> card (never raw XML text dumped in chat)
     return generateVectorLogo(clean);
   }
-
-  const dims = resolveImageDimensions(clean);
 
   // Art-director prompt expansion using MODEL_NAME for sharp, faithful visuals
   let enhancedPrompt = clean;
@@ -950,8 +1000,6 @@ async function generateFreeImage(userPrompt: string): Promise<{
   } catch {
     enhancedPrompt = clean.slice(0, 260);
   }
-
-  const shortTitle = stripThaiCharacters(clean).slice(0, 60) || 'AI Generated Image';
 
   // Tier 1A: High-quality Flux diffusion with smart aspect ratio
   const fluxResult = await fetchPollinationsImage(enhancedPrompt, dims.width, dims.height, 'flux', 24000);
@@ -1027,7 +1075,8 @@ function buildUniversalChatInstruction(
   allowThaiScript: boolean = false,
   isKhmerPrompt: boolean = false,
   isProTier: boolean = false,
-  isWebsiteTask: boolean = false
+  isWebsiteTask: boolean = false,
+  hasGeneratedImage: boolean = false
 ): string {
   const khmerCodeRule = isKhmerPrompt
     ? `\n- **Khmer Code Comments**: Because the user asked in Khmer, write concise, natural **Khmer** explanations inside code comments (\`// ...\`, \`# ...\`, \`/* ... */\`, \`<!-- ... -->\`) while keeping all language keywords, variable names, function names, and identifiers valid English.`
@@ -1171,8 +1220,11 @@ Deliver thorough, flagship-level help beyond a surface reply:
   4. **If this is a complete worked example / theorem verification** (e.g., all 3 sides given like \`3, 4, 5\`) OR the user explicitly asked for the full solution: show the exact verified step-by-step calculation cleanly (e.g., \`3^2 + 4^2 = 5^2\`, \`9 + 16 = 25\`, \`25 = 25\`).
   5. **If this is an unsolved homework problem** (one unknown side/value and user did NOT ask for the full final answer): give the formula and the **first starting setup ONLY**, and **DO NOT reveal the final numeric answer** — invite them to compute and reply to check!`
                 : specialty === 'image_gen'
-                  ? `\n\nSpecialty: Free AI Image & Brand Logo Studio:
-- The custom visual/logo has already been generated right above this message (when successful). Write a short, warm description in the user's language describing the exact design elements created and noting they can click to zoom or save as PNG. Never output raw SVG or ASCII art.`
+                  ? hasGeneratedImage
+                    ? `\n\nSpecialty: Free AI Image & Brand Logo Studio:
+- The custom visual/logo image HAS ALREADY been rendered directly above this message. Write 2-3 short, warm sentences in the user's language describing the design concept (brand identity, colors, geometry) and noting they can click the image to zoom or save it. **STRICTLY NEVER** output raw \`<svg>\`, XML, HTML, or ASCII art code, and NEVER tell the user to copy SVG code into Notepad.`
+                    : `\n\nSpecialty: Free AI Image & Brand Logo Studio:
+- **IMPORTANT**: Image generation timed out temporarily on this attempt, so **NO image is currently shown above**. Be completely honest in the user's language: apologize briefly, say the image engine was temporarily busy, and ask them to click Retry or send the prompt again. **STRICTLY NEVER** claim an image is shown above, and **STRICTLY NEVER** dump raw \`<svg>\`, XML, or ASCII code unless the user explicitly asked for raw SVG source code!`
                   : specialty === 'casual'
                     ? `\n\nMode: Casual Conversation:
 - Respond warmly, naturally, and concisely (with light wit when fitting) in the user's language. Do NOT attach unrequested research citations.`
@@ -1877,11 +1929,15 @@ async function createApp() {
       !simpleGreeting &&
       !isFocusedSkill &&
       !wantsPaperDiagram &&
+      !wantsGeneratedImage &&
+      specialty !== 'image_gen' &&
       shouldFetchPublicResearch(lastUserText, mode, false);
     const wantsImages =
       !simpleGreeting &&
       !isFocusedSkill &&
       !wantsPaperDiagram &&
+      !wantsGeneratedImage &&
+      specialty !== 'image_gen' &&
       shouldFetchLessonImages(lastUserText, false);
 
     let researchContext = '';
@@ -1966,6 +2022,13 @@ async function createApp() {
           detail: generated.enhancedPrompt,
         });
         writeSseEvent(res, 'images', { images: [generated.image] });
+      } else if (!closed) {
+        writeSseEvent(res, 'trace', {
+          id: `genimg-miss-${Date.now()}`,
+          kind: 'verify',
+          label: isLogo ? 'Logo engine temporarily busy' : 'Image engine temporarily busy',
+          detail: 'Please click Retry or send the prompt again.',
+        });
       }
     }
 
@@ -2095,7 +2158,8 @@ async function createApp() {
           allowThaiScript,
           isKhmerPrompt,
           isProUser,
-          isWebsiteTask
+          isWebsiteTask,
+          collectedImages.length > 0
         );
 
     const buildInput = (includePriorHistory: boolean): string | Array<Record<string, unknown>> => {

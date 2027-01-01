@@ -34,7 +34,7 @@ const LOGO_INTENT_REGEX =
   /(?:\blogo\b|ឡូហ្គោ|ឡូហ្គូ|ស្លាកសញ្ញា|និមិត្តសញ្ញា(?:ក្រុមហ៊ុន|ហាង|ម៉ាក)?|brand\s*mark|monogram|company\s+emblem|business\s+emblem|app\s+icon|brand\s+icon|trademark)/i;
 
 const IMAGE_GEN_INTENT_REGEX =
-  /(បង្កើត\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ|poster|ផូស្ទ័រ|avatar|រូបតុក្កតា|ស្លាកសញ្ញា|និមិត្តសញ្ញា)|គូរ\s*រូប(?:ភាព)?|ច្នៃ\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ)|រចនា\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ|ស្លាកសញ្ញា)|ធ្វើ\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ)|generate\s+(?:an?\s+)?(?:image|picture|photo|art|illustration|poster|logo|emblem|icon)|create\s+(?:an?\s+)?(?:image|picture|art|illustration|poster|logo|emblem|icon)|design\s+(?:a|an|me\s+a)?\s*(?:logo|emblem|brand\s*mark|icon|poster)|draw\s+(?:a|an|me|the)|ai\s+art)/i;
+  /(បង្កើត\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ|poster|ផូស្ទ័រ|avatar|រូបតុក្កតា|ស្លាកសញ្ញា|និមិត្តសញ្ញា)|គូរ\s*រូប(?:ភាព)?|ច្នៃ\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ)|រចនា\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ|ស្លាកសញ្ញា)|ធ្វើ\s*(?:រូប(?:ភាព)?|logo|ឡូហ្គោ|ឡូហ្គូ)|(?:ចេញ|ជា|ទម្រង់|បង្ហាញជា)\s*រូប(?:ភាព)?|generate\s+(?:an?\s+)?(?:image|picture|photo|art|illustration|poster|logo|emblem|icon)|create\s+(?:an?\s+)?(?:image|picture|art|illustration|poster|logo|emblem|icon)|design\s+(?:a|an|me\s+a)?\s*(?:logo|emblem|brand\s*mark|icon|poster)|draw\s+(?:a|an|me|the)|as\s+an?\s+(?:image|picture|png|jpg)|ai\s+art)/i;
 
 const QUIZ_INTENT_REGEX =
   /(កម្រងសំណួរ|សំណួរអនុវត្ត|សំណួរពហុជ្រើសរើស|កាតរំលឹក|បង្កើត\s*លំហាត់|បង្កើត\s*សំណួរ|quiz|flashcards?|multiple[\s-]*choice|mcq|practice\s+test|mock\s+exam)/i;

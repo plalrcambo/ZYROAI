@@ -515,26 +515,31 @@ export function ProUpgradeModal({
               </div>
             )}
 
-            {/* Authentic KHQR Ticket Card */}
-            <div className="w-full max-w-[248px] sm:max-w-[312px] rounded-[18px] sm:rounded-[20px] bg-white shadow-[0_26px_70px_-18px_rgba(15,23,42,0.22),0_2px_10px_rgba(15,23,42,0.06)] border border-slate-200/80 overflow-hidden relative">
-              {/* Signature KHQR Red Header + Diagonal Fold Cutout */}
-              <div className="relative h-[42px] sm:h-[48px] bg-[#E1232E] flex items-center justify-center px-4">
-                {/* Centered bold KHQR wordmark */}
-                <span
-                  id="zyro-pro-title"
-                  className="text-white font-extrabold tracking-[0.14em] text-[1.08rem] sm:text-[1.12rem] leading-none select-none font-sans"
-                >
-                  KHQR
-                </span>
+            {/* Single Authentic KHQR Ticket Card (never double-nested!) */}
+            {safeQrSvgUrl ? (
+              <div className="relative w-full max-w-[252px] sm:max-w-[304px] rounded-[20px] shadow-[0_26px_70px_-18px_rgba(15,23,42,0.22),0_2px_10px_rgba(15,23,42,0.06)] overflow-hidden bg-white">
+                <h2 id="zyro-pro-title" className="sr-only">
+                  {isKm ? 'ស្កេនទូទាត់ ABA KHQR' : 'Scan to pay with ABA KHQR'}
+                </h2>
 
-                {/* Right live countdown circular progress ring */}
+                {/* Real KHQRPay SVG card rendered directly once */}
+                <img
+                  src={safeQrSvgUrl}
+                  alt="ABA KHQR payment code"
+                  referrerPolicy="no-referrer"
+                  className={`w-full h-auto block transition-all duration-300 ${
+                    isScanned || isExpired ? 'blur-[7px] scale-[0.98] opacity-40 select-none' : ''
+                  }`}
+                />
+
+                {/* Live circular countdown ring floated neatly inside top-right of red KHQR header */}
                 {countdown && (
-                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-white text-[0.74rem] font-bold tabular-nums">
+                  <div className="absolute top-[2.8%] right-[4.5%] flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#B91C26]/70 backdrop-blur-xs text-white text-[0.7rem] sm:text-[0.74rem] font-bold tabular-nums leading-none pointer-events-none">
                     <svg
-                      width="16"
-                      height="16"
+                      width="14"
+                      height="14"
                       viewBox="0 0 18 18"
-                      className="-rotate-90"
+                      className="-rotate-90 shrink-0"
                       aria-hidden="true"
                     >
                       <circle
@@ -542,7 +547,7 @@ export function ProUpgradeModal({
                         cy="9"
                         r={ringRadius}
                         fill="none"
-                        stroke="rgba(255,255,255,0.28)"
+                        stroke="rgba(255,255,255,0.3)"
                         strokeWidth="2"
                       />
                       <circle
@@ -562,84 +567,17 @@ export function ProUpgradeModal({
                   </div>
                 )}
 
-                {/* Subtle diagonal red folded corner accent at bottom-right matching official KHQR style */}
-                <svg
-                  width="22"
-                  height="22"
-                  viewBox="0 0 24 24"
-                  className="absolute right-0 -bottom-[22px] text-[#E1232E] pointer-events-none"
-                  aria-hidden="true"
-                >
-                  <path d="M0 0 L24 0 L24 24 Z" fill="currentColor" />
-                </svg>
-              </div>
-
-              {/* Merchant & Plan Amount Section */}
-              <div className="px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 sm:pb-3.5 text-left">
-                <div className="text-[0.72rem] font-semibold text-slate-500 tracking-wide">
-                  ZYROAI Pro ·{' '}
-                  {isKm
-                    ? activePlan.id === 'pro_1m'
-                      ? '1 ខែ'
-                      : activePlan.id === 'pro_6m'
-                        ? '6 ខែ'
-                        : '1 ឆ្នាំ'
-                    : activePlan.label}
-                </div>
-                <div className="mt-0.5 text-[1.45rem] sm:text-[1.6rem] font-extrabold text-[#0F172A] tracking-[-0.03em] leading-tight tabular-nums">
-                  {formatMoney(
-                    activeOrder.displayAmount ?? activeOrder.expectedAmount,
-                    activeOrder.displayCurrency ?? activeOrder.expectedCurrency
-                  )}
-                </div>
-                {activeOrder.conversionRate !== null &&
-                  activeOrder.requestedAmount !== null &&
-                  activeOrder.requestedCurrency !== null && (
-                    <div className="mt-0.5 text-[0.68rem] text-slate-500 tabular-nums">
-                      {isKm ? 'បម្លែងពី' : 'From'} {String(activeOrder.requestedAmount)}{' '}
-                      {activeOrder.requestedCurrency} ({String(activeOrder.conversionRate)})
-                    </div>
-                  )}
-              </div>
-
-              {/* Dashed Ticket Perforation Divider */}
-              <div className="border-t border-dashed border-slate-300/90 mx-0" />
-
-              {/* QR Display Area with Blur Overlay on Scanned / Expired */}
-              <div className="relative px-4 sm:px-5 py-4 sm:py-6 flex items-center justify-center bg-white">
-                {safeQrSvgUrl ? (
-                  <div
-                    className={`w-[186px] sm:w-[236px] aspect-square overflow-hidden flex items-center justify-center transition-all duration-300 ${
-                      isScanned || isExpired ? 'blur-[7px] scale-[0.96] opacity-40 select-none' : ''
-                    }`}
-                  >
-                    <img
-                      src={safeQrSvgUrl}
-                      alt="ABA KHQR payment code"
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                    />
-                  </div>
-                ) : (
-                  <div className="w-[216px] aspect-square rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex flex-col items-center justify-center gap-2 text-slate-500 text-[0.76rem] p-4 text-center">
-                    <QrCode className="w-10 h-10 text-slate-400" aria-hidden="true" />
-                    <span>
-                      {isKm ? 'សូមបើកផ្ទាំងទូទាត់ខាងក្រោម' : 'Open hosted checkout below'}
-                    </span>
-                  </div>
-                )}
-
                 {/* Frosted Blurred Scanned Overlay */}
                 {isScanned && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
-                    <div className="rounded-2xl bg-white/92 backdrop-blur-md border border-slate-200 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] px-4 py-3.5 text-center flex flex-col items-center gap-1.5 max-w-[205px]">
+                  <div className="absolute inset-x-0 bottom-0 top-[34%] flex flex-col items-center justify-center p-4">
+                    <div className="rounded-2xl bg-white/94 backdrop-blur-md border border-slate-200 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] px-4 py-3.5 text-center flex flex-col items-center gap-1.5 max-w-[205px]">
                       <div className="w-9 h-9 rounded-full bg-[#FEF3C7] text-[#D97706] flex items-center justify-center">
                         <Loader2 className="w-4.5 h-4.5 animate-spin" aria-hidden="true" />
                       </div>
                       <div className="text-[0.95rem] font-extrabold text-[#0F172A]">
                         {isKm ? 'បានស្កេន' : 'Scanned'}
                       </div>
-                      <div className="text-[0.7rem] font-medium text-slate-600 leading-[1.4]">
+                      <div className="text-[0.72rem] font-medium text-slate-600 leading-[1.4]">
                         {isKm ? 'កំពុងរង់ចាំការផ្ទៀងផ្ទាត់…' : 'Waiting for verification…'}
                       </div>
                     </div>
@@ -648,7 +586,7 @@ export function ProUpgradeModal({
 
                 {/* Expired Overlay */}
                 {isExpired && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
+                  <div className="absolute inset-x-0 bottom-0 top-[34%] flex flex-col items-center justify-center p-4">
                     <div className="rounded-2xl bg-white/95 backdrop-blur-md border border-rose-200 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] px-4 py-3.5 text-center flex flex-col items-center gap-2 max-w-[205px]">
                       <div className="text-[0.9rem] font-extrabold text-[#991B1B]">
                         {isKm ? 'QR ផុតកំណត់' : 'QR Expired'}
@@ -666,7 +604,91 @@ export function ProUpgradeModal({
                   </div>
                 )}
               </div>
-            </div>
+            ) : (
+              /* Fallback Single KHQR Ticket Card when provider returns only checkoutUrl */
+              <div className="w-full max-w-[252px] sm:max-w-[304px] rounded-[20px] bg-white shadow-[0_26px_70px_-18px_rgba(15,23,42,0.22),0_2px_10px_rgba(15,23,42,0.06)] border border-slate-200/80 overflow-hidden relative">
+                <div className="relative h-[44px] sm:h-[48px] bg-[#E1232E] flex items-center justify-center px-4">
+                  <span
+                    id="zyro-pro-title"
+                    className="text-white font-extrabold tracking-[0.14em] text-[1.08rem] sm:text-[1.12rem] leading-none select-none font-sans"
+                  >
+                    KHQR
+                  </span>
+                  {countdown && (
+                    <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-white text-[0.74rem] font-bold tabular-nums">
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 18 18"
+                        className="-rotate-90"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          cx="9"
+                          cy="9"
+                          r={ringRadius}
+                          fill="none"
+                          stroke="rgba(255,255,255,0.28)"
+                          strokeWidth="2"
+                        />
+                        <circle
+                          cx="9"
+                          cy="9"
+                          r={ringRadius}
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="2"
+                          strokeDasharray={ringCircumference}
+                          strokeDashoffset={ringOffset}
+                          strokeLinecap="round"
+                          className="transition-[stroke-dashoffset] duration-700 linear"
+                        />
+                      </svg>
+                      <span>{countdown.label}</span>
+                    </div>
+                  )}
+                  <svg
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    className="absolute right-0 -bottom-[22px] text-[#E1232E] pointer-events-none"
+                    aria-hidden="true"
+                  >
+                    <path d="M0 0 L24 0 L24 24 Z" fill="currentColor" />
+                  </svg>
+                </div>
+
+                <div className="px-4 sm:px-5 pt-3.5 sm:pt-4 pb-3 sm:pb-3.5 text-left">
+                  <div className="text-[0.72rem] font-semibold text-slate-500 tracking-wide">
+                    ZYROAI Pro ·{' '}
+                    {isKm
+                      ? activePlan.id === 'pro_1m'
+                        ? '1 ខែ'
+                        : activePlan.id === 'pro_6m'
+                          ? '6 ខែ'
+                          : '1 ឆ្នាំ'
+                      : activePlan.label}
+                  </div>
+                  <div className="mt-0.5 text-[1.45rem] sm:text-[1.6rem] font-extrabold text-[#0F172A] tracking-[-0.03em] leading-tight tabular-nums">
+                    {formatMoney(
+                      activeOrder.displayAmount ?? activeOrder.expectedAmount,
+                      activeOrder.displayCurrency ?? activeOrder.expectedCurrency
+                    )}
+                  </div>
+                </div>
+
+                <div className="border-t border-dashed border-slate-300/90" />
+
+                <div className="px-4 sm:px-5 py-6 flex items-center justify-center bg-white">
+                  <div className="w-[196px] aspect-square rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex flex-col items-center justify-center gap-2 text-slate-500 text-[0.76rem] p-4 text-center">
+                    <QrCode className="w-10 h-10 text-slate-400" aria-hidden="true" />
+                    <span>
+                      {isKm ? 'សូមបើកផ្ទាំងទូទាត់ខាងក្រោម' : 'Open hosted checkout below'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Frosted Caption Pill Beneath QR Card */}
             <div className="px-3.5 py-1.5 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/70 text-[0.74rem] sm:text-[0.8rem] font-medium text-slate-600 text-center">

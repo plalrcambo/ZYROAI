@@ -291,6 +291,13 @@ test('geometry drawing routes to paper diagram engine and logos route to Brand S
   assert.equal(shouldDrawPaperDiagram('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ', false), false);
   assert.equal(shouldGenerateFreeImage('បង្កើតរូបឡូហ្គោបេតុងសម័យមួយ', false), true);
   assert.equal(shouldFetchLessonImages('បង្កើតឡូហ្គោក្រុមហ៊ុនបេតុងសម័យមួយ', false), false);
+  assert.equal(isLogoDesignPrompt('តើអ្នកអាចបង្កើត logo ឲ្យខ្ញុំមួយបានទេ ឈ្មោះ ZYROAI'), true);
+  assert.equal(shouldGenerateFreeImage('តើអ្នកអាចបង្កើត logo ឲ្យខ្ញុំមួយបានទេ ឈ្មោះ ZYROAI', false), true);
+  assert.equal(shouldFetchLessonImages('តើអ្នកអាចបង្កើត logo ឲ្យខ្ញុំមួយបានទេ ឈ្មោះ ZYROAI', false), false);
+  assert.equal(shouldGenerateFreeImage('មិចទៅជាចឹងវិញ ឲ្យបង្កើត logo ចេញរូបភាព', false), true);
+  assert.equal(shouldFetchLessonImages('មិចទៅជាចឹងវិញ ឲ្យបង្កើត logo ចេញរូបភាព', false), false);
+  assert.equal(shouldGenerateFreeImage('ធ្វើជារូបភាពមកបង', false), true);
+  assert.equal(shouldFetchLessonImages('ធ្វើជារូបភាពមកបង', false), false);
 });
 
 test('map drawing routes to paper diagram engine and document intent detects reports/edits', () => {
