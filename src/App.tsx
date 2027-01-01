@@ -726,6 +726,8 @@ export default function App() {
         />
         <ProUpgradeModal
           open={proModalOpen}
+          lang={uiLang}
+          onChangeLang={setUiLang}
           user={currentUser}
           token={sessionToken}
           onClose={() => setProModalOpen(false)}
@@ -910,6 +912,8 @@ export default function App() {
       />
       <ProUpgradeModal
         open={proModalOpen}
+        lang={uiLang}
+        onChangeLang={setUiLang}
         user={currentUser}
         token={sessionToken}
         onClose={() => setProModalOpen(false)}

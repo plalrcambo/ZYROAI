@@ -73,6 +73,7 @@ import {
   createKhqrPayment,
   KhqrApiError,
   resolveExpectedLivemode,
+  retrieveKhqrPayment,
 } from './src/server/khqrpay.ts';
 import { createDefaultPaymentStore, toPublicUser } from './src/server/paymentStore.ts';
 import { createKhqrWebhookHandler } from './src/server/khqrWebhook.ts';
@@ -1549,6 +1550,8 @@ async function createApp() {
     }
   });
 
+  const lastScanPollByOrder = new Map<string, number>();
+
   app.get('/api/billing/orders/:id', async (req: Request, res: Response) => {
     const user = await resolveAuthenticatedUser(req);
     if (!user) {
@@ -1556,17 +1559,51 @@ async function createApp() {
       return;
     }
     const orderId = String(req.params.id ?? '').trim();
-    const order = await paymentStore.getOrderById(orderId);
+    let order = await paymentStore.getOrderById(orderId);
     if (!order || order.userId !== user.id) {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
+
+    // Best-effort read-only scan check (throttled to 1 call / 6s per order).
+    // NEVER fulfils or activates Pro here — Pro unlocks strictly via verified webhook.
+    const secretKey = (process.env.KHQRPAY_SECRET_KEY ?? '').trim();
+    if (
+      order.status === 'pending' &&
+      !order.scannedAt &&
+      order.paymentId &&
+      secretKey
+    ) {
+      const nowMs = Date.now();
+      const prevPollMs = lastScanPollByOrder.get(order.id) ?? 0;
+      if (nowMs - prevPollMs >= 6000) {
+        lastScanPollByOrder.set(order.id, nowMs);
+        try {
+          const remote = await retrieveKhqrPayment({
+            secretKey,
+            paymentId: order.paymentId,
+          });
+          const remoteStatus = String(remote.status ?? '').toLowerCase();
+          if (remoteStatus === 'scanned' || Boolean(remote.scanned_at)) {
+            const updated = await paymentStore.markOrderScanned(
+              order.id,
+              typeof remote.scanned_at === 'string' ? remote.scanned_at : undefined
+            );
+            if (updated) order = updated;
+          }
+        } catch {
+          // Ignore transient KHQRPay lookup errors
+        }
+      }
+    }
+
     const freshUser = await paymentStore.getUserById(user.id);
     res.json({
       order: {
         id: order.id,
         planId: order.planId,
         status: order.status,
+        scannedAt: order.scannedAt ?? null,
         fulfilledAt: order.fulfilledAt,
         expectedAmount: order.expectedAmount,
         expectedCurrency: order.expectedCurrency,

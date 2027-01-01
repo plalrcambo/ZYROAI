@@ -1,18 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, Check, Clock, ExternalLink, QrCode, ShieldCheck } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  PRO_BENEFITS_EN,
-  PRO_PLANS,
-  type PlanId,
-} from '../utils/plans';
+  ArrowLeft,
+  Check,
+  Download,
+  ExternalLink,
+  Loader2,
+  QrCode,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { PRO_BENEFITS_EN, PRO_PLANS, type PlanId } from '../utils/plans';
 import { sanitizeSafeUrl } from '../utils/solutionParser';
+import { WELCOME_COPY, type UiLang } from '../utils/i18n';
 import type { AuthenticatedUser } from './AuthModal';
+import { AsciiWaveCanvas } from './AsciiWaveCanvas';
+import { LanguageToggleButton } from './FlagIcons';
 import { ZyroLogo } from './ZyroLogo';
 
 interface ActiveOrder {
   id: string;
   planId: PlanId;
   status: string;
+  scannedAt?: string | null;
   expectedAmount: number;
   expectedCurrency: string;
   paymentId: string | null;
@@ -29,6 +38,8 @@ interface ActiveOrder {
 
 interface ProUpgradeModalProps {
   open: boolean;
+  lang?: UiLang;
+  onChangeLang?: (lang: UiLang) => void;
   user: AuthenticatedUser | null;
   token: string | null;
   onClose: () => void;
@@ -36,18 +47,39 @@ interface ProUpgradeModalProps {
   onUserUpdated: (user: AuthenticatedUser) => void;
 }
 
-function formatCountdown(expiresAtIso: string | null, nowMs: number): string | null {
+function getCountdownInfo(
+  expiresAtIso: string | null,
+  createdAtMs: number,
+  nowMs: number
+): { label: string; expired: boolean; progress: number } | null {
   if (!expiresAtIso) return null;
   const endMs = Date.parse(expiresAtIso);
   if (!Number.isFinite(endMs)) return null;
-  const remainingSec = Math.max(0, Math.floor((endMs - nowMs) / 1000));
+  const totalMs = Math.max(1000, endMs - createdAtMs);
+  const remainingMs = Math.max(0, endMs - nowMs);
+  const remainingSec = Math.floor(remainingMs / 1000);
   const mins = Math.floor(remainingSec / 60);
   const secs = remainingSec % 60;
-  return `${mins}:${String(secs).padStart(2, '0')}`;
+  return {
+    label: `${mins}:${String(secs).padStart(2, '0')}`,
+    expired: remainingMs <= 0,
+    progress: Math.max(0, Math.min(1, remainingMs / totalMs)),
+  };
+}
+
+function formatMoney(amount: number | string, currency: string): string {
+  const num = typeof amount === 'number' ? amount : Number(amount);
+  const upper = currency.toUpperCase();
+  if (!Number.isFinite(num)) return `${String(amount)} ${upper}`;
+  if (upper === 'USD') return `$${num.toFixed(2)}`;
+  if (upper === 'KHR') return `${Math.round(num).toLocaleString('en-US')} ៛`;
+  return `${num.toFixed(2)} ${upper}`;
 }
 
 export function ProUpgradeModal({
   open,
+  lang = 'en',
+  onChangeLang,
   user,
   token,
   onClose,
@@ -56,23 +88,34 @@ export function ProUpgradeModal({
 }: ProUpgradeModalProps) {
   const [selectedPlanId, setSelectedPlanId] = useState<PlanId>('pro_6m');
   const [loading, setLoading] = useState(false);
+  const [savingQr, setSavingQr] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeOrder, setActiveOrder] = useState<ActiveOrder | null>(null);
+  const orderStartMsRef = useRef<number>(Date.now());
   const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const isKm = lang === 'km';
+  const benefitsList = isKm ? WELCOME_COPY.km.proBenefits : PRO_BENEFITS_EN;
 
   const selectedPlan = useMemo(
     () => PRO_PLANS.find((p) => p.id === selectedPlanId) ?? PRO_PLANS[1],
     [selectedPlanId]
   );
 
-  // Tick countdown clock only while displaying an active QR order with expiresAt
+  const activePlan = useMemo(
+    () => PRO_PLANS.find((p) => p.id === activeOrder?.planId) ?? selectedPlan,
+    [activeOrder?.planId, selectedPlan]
+  );
+
+  // Smooth countdown clock while QR checkout is open
   useEffect(() => {
     if (!open || !activeOrder?.expiresAt || activeOrder.status === 'paid') return;
     const id = window.setInterval(() => setNowMs(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, [open, activeOrder?.expiresAt, activeOrder?.status]);
 
-  // Poll server order status (NEVER grants Pro client-side; waits for webhook-verified paid status)
+  // Fast 2s polling for live scanned notification & webhook-verified paid activation
+  // (NEVER activates Pro client-side; waits for server-verified paid status)
   useEffect(() => {
     if (!open || !activeOrder || !token || activeOrder.status === 'paid') return;
     let cancelled = false;
@@ -83,16 +126,30 @@ export function ProUpgradeModal({
         });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as {
-          order?: { status: string; expiresAt?: string | null };
+          order?: { status: string; scannedAt?: string | null; expiresAt?: string | null };
           user?: AuthenticatedUser;
         };
         if (cancelled) return;
-        if (data.order?.status && data.order.status !== activeOrder.status) {
-          setActiveOrder((prev) =>
-            prev
-              ? { ...prev, status: data.order!.status, expiresAt: data.order!.expiresAt ?? prev.expiresAt }
-              : prev
-          );
+        if (data.order) {
+          setActiveOrder((prev) => {
+            if (!prev) return prev;
+            const nextStatus = data.order!.status ?? prev.status;
+            const nextScanned = data.order!.scannedAt ?? prev.scannedAt ?? null;
+            const nextExpires = data.order!.expiresAt ?? prev.expiresAt;
+            if (
+              nextStatus === prev.status &&
+              nextScanned === (prev.scannedAt ?? null) &&
+              nextExpires === prev.expiresAt
+            ) {
+              return prev;
+            }
+            return {
+              ...prev,
+              status: nextStatus,
+              scannedAt: nextScanned,
+              expiresAt: nextExpires,
+            };
+          });
         }
         if (data.user) {
           onUserUpdated(data.user);
@@ -103,30 +160,46 @@ export function ProUpgradeModal({
     };
     const id = window.setInterval(() => {
       void poll();
-    }, 3500);
+    }, 2000);
     return () => {
       cancelled = true;
       window.clearInterval(id);
     };
-  }, [open, activeOrder, token, onUserUpdated]);
+  }, [open, activeOrder?.id, activeOrder?.status, token, onUserUpdated]);
 
   if (!open) return null;
 
-  const countdown = activeOrder ? formatCountdown(activeOrder.expiresAt, nowMs) : null;
-  const safeCheckoutUrl = activeOrder?.checkoutUrl ? sanitizeSafeUrl(activeOrder.checkoutUrl) : null;
-  const safeQrSvgUrl = activeOrder?.qrCardSvgUrl ? sanitizeSafeUrl(activeOrder.qrCardSvgUrl) : null;
+  const countdown = activeOrder
+    ? getCountdownInfo(activeOrder.expiresAt, orderStartMsRef.current, nowMs)
+    : null;
+  const isExpired =
+    activeOrder?.status === 'expired' || Boolean(countdown?.expired && activeOrder?.status !== 'paid');
+  const isScanned = Boolean(activeOrder?.scannedAt) && activeOrder?.status === 'pending' && !isExpired;
+  const isPaid = activeOrder?.status === 'paid';
 
-  const handleCheckout = async () => {
+  const safeCheckoutUrl = activeOrder?.checkoutUrl
+    ? sanitizeSafeUrl(activeOrder.checkoutUrl)
+    : null;
+  const safeQrSvgUrl = activeOrder?.qrCardSvgUrl
+    ? sanitizeSafeUrl(activeOrder.qrCardSvgUrl)
+    : null;
+
+  const handleCheckout = async (planOverride?: PlanId) => {
     setError(null);
     if (!user || !token) {
       onRequireLogin();
       return;
     }
     if (user.isAdmin) {
-      setError('Your owner account already includes full Pro access for free.');
+      setError(
+        isKm
+          ? 'គណនីម្ចាស់របស់បងមានសិទ្ធិ Pro ពេញលេញដោយឥតគិតថ្លៃរួចហើយ។'
+          : 'Your owner account already includes full Pro access for free.'
+      );
       return;
     }
 
+    const planIdToUse = planOverride ?? selectedPlan.id;
     setLoading(true);
     try {
       const res = await fetch('/api/billing/checkout', {
@@ -135,22 +208,62 @@ export function ProUpgradeModal({
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ planId: selectedPlan.id }),
+        body: JSON.stringify({ planId: planIdToUse }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         order?: ActiveOrder;
         error?: string;
       };
       if (!res.ok || !data.order) {
-        setError(data.error || 'Could not start KHQR checkout right now.');
+        setError(
+          data.error ||
+            (isKm
+              ? 'មិនអាចបង្កើតកូដ KHQR បានទេនៅពេលនេះ។'
+              : 'Could not start KHQR checkout right now.')
+        );
         return;
       }
-      setActiveOrder(data.order);
-      setNowMs(Date.now());
+      const now = Date.now();
+      orderStartMsRef.current = now;
+      setNowMs(now);
+      setActiveOrder({ ...data.order, scannedAt: data.order.scannedAt ?? null });
     } catch {
-      setError('Network error while connecting to KHQRPay. Please try again.');
+      setError(
+        isKm
+          ? 'បញ្ហាបណ្ដាញពេលភ្ជាប់ទៅ KHQRPay។ សូមព្យាយាមម្ដងទៀត។'
+          : 'Network error while connecting to KHQRPay. Please try again.'
+      );
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveQr = async () => {
+    if (!safeQrSvgUrl || savingQr) return;
+    setSavingQr(true);
+    try {
+      const res = await fetch(safeQrSvgUrl);
+      if (!res.ok) throw new Error('fetch failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `zyroai-khqr-${activeOrder?.id ?? 'payment'}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      const a = document.createElement('a');
+      a.href = safeQrSvgUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.download = `zyroai-khqr-${activeOrder?.id ?? 'payment'}.svg`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      setSavingQr(false);
     }
   };
 
@@ -159,49 +272,79 @@ export function ProUpgradeModal({
     setError(null);
   };
 
+  const ringRadius = 6.5;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - (countdown?.progress ?? 1));
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#F8FAFC] overflow-y-auto flex flex-col"
+      className="fixed inset-0 z-50 bg-white overflow-y-auto flex flex-col"
       role="dialog"
       aria-modal="true"
       aria-labelledby="zyro-pro-title"
     >
-      {/* Clean standalone header — Back button on left, logo on right */}
-      <header className="sticky top-0 z-10 h-[62px] shrink-0 bg-white border-b border-[#E5E7EB] px-4 sm:px-6 flex items-center justify-between gap-3">
+      {/* Interactive drifting ASCII dot-matrix background following mouse & touch */}
+      <AsciiWaveCanvas className="z-0" />
+
+      {/* Minimal Floating Header */}
+      <header className="relative z-10 h-[54px] sm:h-[60px] shrink-0 px-3 sm:px-6 flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={onClose}
-          className="h-9 px-3 rounded-xl border border-[#E5E7EB] bg-white hover:bg-[#F3F4F6] text-[#0F172A] text-[0.84rem] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border border-slate-200/90 bg-white/85 backdrop-blur-md hover:bg-white text-[#0F172A] text-[0.78rem] sm:text-[0.84rem] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors shadow-[0_2px_8px_rgba(15,23,42,0.06)] whitespace-nowrap"
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-          <span>Back</span>
+          <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+          <span>{isKm ? 'ត្រឡប់' : 'Back'}</span>
         </button>
 
-        <ZyroLogo size="sm" />
+        <div className="flex items-center gap-2 shrink-0">
+          {onChangeLang && (
+            <LanguageToggleButton
+              lang={lang}
+              onToggle={onChangeLang}
+              className="h-8 sm:h-9 px-2 rounded-full bg-white/85 backdrop-blur-md shadow-[0_2px_8px_rgba(15,23,42,0.06)]"
+            />
+          )}
+          <div className="hidden sm:flex items-center px-2.5 py-1 rounded-full bg-white/80 backdrop-blur-md border border-slate-200/70">
+            <ZyroLogo size="sm" />
+          </div>
+        </div>
       </header>
 
-      {/* Dedicated full-screen Pro Billing content */}
-      <main className="flex-1 w-full max-w-[780px] mx-auto px-4 sm:px-6 py-7 sm:py-12 space-y-6">
-        <div className="text-center space-y-2">
-          <h1
-            id="zyro-pro-title"
-            className="text-[1.75rem] sm:text-[2.2rem] font-extrabold tracking-[-0.03em] text-[#0F172A] [text-wrap:balance]"
-          >
-            Upgrade to ZYROAI Pro
-          </h1>
-          <p className="text-[0.94rem] text-[#4B5563] max-w-xl mx-auto leading-[1.55]">
-            {user?.isAdmin
-              ? 'Your owner account already has full Pro access enabled for free.'
-              : 'Choose a plan and pay securely by ABA KHQR scan-to-pay.'}
-          </p>
-        </div>
-
+      {/* Main Content Floating Above Animated Canvas */}
+      <main className="relative z-10 flex-1 w-full flex flex-col items-center justify-center px-3 sm:px-6 py-4 sm:py-8">
         {!activeOrder ? (
-          <div className="space-y-6">
-            {/* 3 Pricing Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          /* Compact Plan Selection View */
+          <div className="w-full max-w-[680px] space-y-4 sm:space-y-5">
+            <div className="text-center space-y-1.5">
+              <h1
+                id="zyro-pro-title"
+                className="text-[1.35rem] sm:text-[2rem] font-extrabold tracking-[-0.03em] text-[#0F172A] [text-wrap:balance]"
+              >
+                {isKm ? 'ដំឡើងទៅ ZYROAI Pro' : 'Upgrade to ZYROAI Pro'}
+              </h1>
+              <p className="text-[0.8rem] sm:text-[0.92rem] text-slate-600 max-w-md mx-auto leading-[1.5]">
+                {user?.isAdmin
+                  ? isKm
+                    ? 'គណនីម្ចាស់របស់បងមានសិទ្ធិ Pro ពេញលេញឥតគិតថ្លៃ។'
+                    : 'Your owner account already has full Pro access enabled for free.'
+                  : isKm
+                    ? 'ជ្រើសកញ្ចប់ ហើយស្កេនបង់ប្រាក់ភ្លាមៗតាម ABA KHQR។'
+                    : 'Choose a plan and scan to pay securely via ABA KHQR.'}
+              </p>
+            </div>
+
+            {/* 3 Sleek Compact Plan Cards */}
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
               {PRO_PLANS.map((plan) => {
                 const isSelected = plan.id === selectedPlanId;
+                const planLabel = isKm
+                  ? plan.id === 'pro_1m'
+                    ? '1 ខែ'
+                    : plan.id === 'pro_6m'
+                      ? '6 ខែ'
+                      : '1 ឆ្នាំ'
+                  : plan.label;
                 return (
                   <button
                     key={plan.id}
@@ -210,59 +353,57 @@ export function ProUpgradeModal({
                       setSelectedPlanId(plan.id);
                       setError(null);
                     }}
-                    className={`relative rounded-2xl p-5 text-left border-2 transition-colors cursor-pointer flex flex-col gap-2.5 ${
+                    className={`rounded-2xl p-2.5 sm:p-4 text-left border-2 transition-all cursor-pointer flex flex-col gap-1 sm:gap-2 backdrop-blur-md ${
                       isSelected
-                        ? 'border-[#0284C7] bg-white shadow-[0_10px_24px_rgba(2,132,199,0.14)]'
-                        : 'border-[#E5E7EB] bg-white hover:border-[#BAE6FD]'
+                        ? 'border-[#E1232E] bg-white/95 shadow-[0_12px_28px_-10px_rgba(225,35,46,0.28)]'
+                        : 'border-slate-200/90 bg-white/85 hover:bg-white hover:border-slate-300'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[0.92rem] font-bold text-[#0F172A]">
-                        {plan.label}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[0.74rem] sm:text-[0.88rem] font-bold text-[#0F172A] whitespace-nowrap">
+                        {planLabel}
                       </span>
                       {plan.recommended && (
-                        <span className="text-[0.7rem] font-bold text-[#0369A1]">
-                          Popular
+                        <span className="hidden sm:inline text-[0.68rem] font-bold text-[#E1232E]">
+                          {isKm ? 'ពេញនិយម' : 'Popular'}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex items-baseline gap-1 tabular-nums">
-                      <span className="text-[2.1rem] font-extrabold leading-none text-[#0F172A]">
+                    <div className="flex items-baseline gap-0.5 tabular-nums">
+                      <span className="text-[1.35rem] sm:text-[1.95rem] font-extrabold leading-none text-[#0F172A]">
                         ${plan.amountUsd}
                       </span>
-                      <span className="text-[0.8rem] text-[#6B7280]">USD</span>
                     </div>
 
-                    <div className="text-[0.8rem] text-[#4B5563] tabular-nums">
-                      ${plan.monthlyEquivalentUsd}/mo
-                      {plan.savingsNote ? ` · ${plan.savingsNote}` : ''}
+                    <div className="text-[0.64rem] sm:text-[0.76rem] text-slate-500 tabular-nums leading-tight">
+                      ${plan.monthlyEquivalentUsd}/{isKm ? 'ខែ' : 'mo'}
                     </div>
                   </button>
                 );
               })}
             </div>
 
-            {/* Payment Action Card */}
-            <div className="rounded-3xl bg-white border border-[#E5E7EB] p-5 sm:p-6 shadow-[0_4px_16px_rgba(15,23,42,0.05)] space-y-4">
+            {/* Frosted Action + Benefits Card */}
+            <div className="rounded-[22px] bg-white/92 backdrop-blur-md border border-slate-200/90 p-4 sm:p-6 shadow-[0_16px_44px_-18px_rgba(15,23,42,0.12)] space-y-4">
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-[0.84rem] text-[#991B1B]"
+                  className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-[0.78rem] sm:text-[0.84rem] text-[#991B1B]"
                 >
                   {error}
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                 {user?.isAdmin ? (
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full">
-                    <div className="h-12 px-6 rounded-2xl text-[0.94rem] font-bold inline-flex items-center justify-center gap-2 bg-[#ECFDF5] border-2 border-[#6EE7B7] text-[#065F46] whitespace-nowrap">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full">
+                    <div className="h-10 sm:h-11 px-5 rounded-xl text-[0.84rem] sm:text-[0.9rem] font-bold inline-flex items-center justify-center gap-2 bg-[#ECFDF5] border border-[#6EE7B7] text-[#065F46] whitespace-nowrap">
                       <ShieldCheck className="w-4 h-4 text-[#059669]" aria-hidden="true" />
-                      <span>Admin Access Active</span>
+                      <span>{isKm ? 'សិទ្ធិម្ចាស់ Pro សកម្ម' : 'Admin Access Active'}</span>
                     </div>
-                    <span className="text-[0.84rem] text-[#4B5563]">
-                      Free owner access is linked to {user.email}.
+                    <span className="text-[0.76rem] sm:text-[0.82rem] text-slate-600 truncate">
+                      {user.email}
                     </span>
                   </div>
                 ) : (
@@ -271,130 +412,303 @@ export function ProUpgradeModal({
                       type="button"
                       disabled={loading}
                       onClick={() => void handleCheckout()}
-                      className="btn-hd-banana h-12 px-7 text-[0.95rem] inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap disabled:opacity-55"
+                      className="h-11 px-6 rounded-xl bg-[#E1232E] hover:bg-[#C81B25] active:scale-[0.985] text-white text-[0.86rem] sm:text-[0.94rem] font-bold inline-flex items-center justify-center gap-2 shadow-[0_10px_22px_-8px_rgba(225,35,46,0.52)] transition-all cursor-pointer whitespace-nowrap disabled:opacity-55"
                     >
-                      <QrCode className="w-4 h-4" aria-hidden="true" />
+                      {loading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <QrCode className="w-4 h-4" aria-hidden="true" />
+                      )}
                       <span>
                         {loading
-                          ? 'Creating KHQR…'
-                          : `Pay $${selectedPlan.amountUsd} with KHQR`}
+                          ? isKm
+                            ? 'កំពុងបង្កើត KHQR…'
+                            : 'Creating KHQR…'
+                          : isKm
+                            ? `បង់ $${selectedPlan.amountUsd} តាម KHQR`
+                            : `Pay $${selectedPlan.amountUsd} with KHQR`}
                       </span>
                     </button>
-                    <p className="text-[0.8rem] text-[#6B7280] leading-[1.45]">
+                    <p className="text-[0.74rem] sm:text-[0.8rem] text-slate-500 text-center sm:text-right truncate">
                       {user
-                        ? `Linked to ${user.email}`
-                        : 'Sign in required to link your Pro subscription.'}
+                        ? isKm
+                          ? `ភ្ជាប់ជាមួយ ${user.email}`
+                          : `Linked to ${user.email}`
+                        : isKm
+                          ? 'សូមចូលគណនីជាមុនដើម្បីភ្ជាប់ Pro'
+                          : 'Sign in required to link Pro.'}
                     </p>
                   </>
                 )}
               </div>
 
-              {/* English Benefits List Directly Underneath Payment Box */}
-              <div className="pt-5 border-t border-[#E5E7EB] space-y-3">
-                <h2 className="text-[0.96rem] font-bold text-[#0F172A]">
-                  What is included in ZYROAI Pro
+              <div className="pt-3.5 border-t border-slate-100 space-y-2">
+                <h2 className="text-[0.82rem] sm:text-[0.9rem] font-bold text-[#0F172A]">
+                  {isKm ? 'អត្ថប្រយោជន៍ក្នុង ZYROAI Pro' : 'Included in ZYROAI Pro'}
                 </h2>
-                <ul className="space-y-2.5">
-                  {PRO_BENEFITS_EN.map((benefit) => (
+                <ul className="space-y-1.5 sm:space-y-2">
+                  {benefitsList.map((benefit) => (
                     <li
                       key={benefit}
-                      className="flex items-start gap-2.5 text-[0.88rem] text-[#374151] leading-[1.5]"
+                      className="flex items-start gap-2 text-[0.76rem] sm:text-[0.84rem] text-slate-700 leading-[1.5]"
                     >
                       <Check
-                        className="w-4 h-4 text-[#46A302] shrink-0 mt-0.5 stroke-[2.5]"
+                        className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#059669] shrink-0 mt-[3px] stroke-[2.5]"
                         aria-hidden="true"
                       />
                       <span>{benefit}</span>
                     </li>
                   ))}
                 </ul>
-                <p className="text-[0.76rem] text-[#6B7280] pt-1 leading-[1.5]">
-                  Payments are processed in real time using Cambodian ABA KHQR (KHQRPay). Pro unlocks automatically once our server verifies the signed payment webhook.
-                </p>
               </div>
             </div>
           </div>
+        ) : isPaid ? (
+          /* Celebratory Verified Paid Screen */
+          <div className="w-full max-w-[340px] rounded-[24px] bg-white/95 backdrop-blur-md border border-emerald-200 shadow-[0_24px_60px_-18px_rgba(5,150,105,0.22)] p-6 sm:p-7 text-center space-y-3">
+            <div className="w-14 h-14 rounded-2xl bg-[#ECFDF5] border border-emerald-200 flex items-center justify-center mx-auto">
+              <ShieldCheck className="w-8 h-8 text-[#059669]" aria-hidden="true" />
+            </div>
+            <h2
+              id="zyro-pro-title"
+              className="text-[1.2rem] sm:text-[1.35rem] font-extrabold text-[#064E3B]"
+            >
+              {isKm ? 'ZYROAI Pro សកម្មហើយ!' : 'ZYROAI Pro is Active!'}
+            </h2>
+            <p className="text-[0.82rem] sm:text-[0.88rem] text-[#065F46] leading-[1.55]">
+              {isKm
+                ? 'ការបង់ប្រាក់ KHQR របស់បងត្រូវបានផ្ទៀងផ្ទាត់រួចរាល់។ សូមរីករាយជាមួយសមត្ថភាព Pro!'
+                : 'Your KHQRPay payment was verified by the server. Enjoy stronger Pro AI reasoning and your PRO ring.'}
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-zyro-blue h-10 sm:h-11 px-6 rounded-xl text-[0.86rem] sm:text-[0.92rem] mt-1 cursor-pointer w-full"
+            >
+              {isKm ? 'ត្រឡប់ទៅ ZYROAI' : 'Back to ZYROAI'}
+            </button>
+          </div>
         ) : (
-          /* Active KHQR Checkout View */
-          <div className="rounded-3xl bg-white border border-[#E5E7EB] p-6 sm:p-8 shadow-[0_6px_22px_rgba(15,23,42,0.06)]">
-            {activeOrder.status === 'paid' ? (
-              <div className="text-center space-y-3 py-4">
-                <ShieldCheck className="w-11 h-11 text-[#16A34A] mx-auto" aria-hidden="true" />
-                <h2 className="text-[1.25rem] font-extrabold text-[#14532D]">
-                  ZYROAI Pro is Active
-                </h2>
-                <p className="text-[0.9rem] text-[#166534] max-w-md mx-auto">
-                  Your KHQRPay payment was verified by the server. Enjoy stronger Pro AI reasoning and your PRO profile ring.
-                </p>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="btn-hd-primary h-11 px-7 rounded-xl text-[0.92rem] mt-2 cursor-pointer"
-                >
-                  Back to ZYROAI
-                </button>
+          /* Signature Centered Authentic KHQR Card (inspired by screenshot + upgraded) */
+          <div className="w-full flex flex-col items-center gap-3 sm:gap-3.5">
+            {/* Live Scanned Alert Banner directly above the QR card */}
+            {isScanned && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="w-full max-w-[310px] rounded-2xl bg-[#FFFBEB]/95 backdrop-blur-md border border-[#FCD34D] shadow-[0_10px_28px_-12px_rgba(217,119,6,0.3)] px-3.5 py-2.5 flex items-center gap-2.5 text-left"
+              >
+                <Loader2
+                  className="w-4 h-4 text-[#D97706] animate-spin shrink-0"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 leading-tight">
+                  <div className="text-[0.78rem] font-extrabold text-[#92400E]">
+                    {isKm ? 'បានស្កេនរួចរាល់' : 'QR Code Scanned'}
+                  </div>
+                  <div className="text-[0.7rem] text-[#B45309] mt-0.5">
+                    {isKm
+                      ? 'កំពុងរង់ចាំធនាគារផ្ទៀងផ្ទាត់ការទូទាត់…'
+                      : 'Waiting for bank payment verification…'}
+                  </div>
+                </div>
               </div>
-            ) : (
-              <div className="flex flex-col items-center text-center gap-4">
-                <div className="text-[1rem] font-extrabold text-[#0F172A] tabular-nums">
-                  Scan to pay {String(activeOrder.displayAmount ?? activeOrder.expectedAmount)}{' '}
-                  {activeOrder.displayCurrency ?? activeOrder.expectedCurrency}
+            )}
+
+            {/* Authentic KHQR Ticket Card */}
+            <div className="w-full max-w-[288px] sm:max-w-[312px] rounded-[20px] bg-white shadow-[0_26px_70px_-18px_rgba(15,23,42,0.22),0_2px_10px_rgba(15,23,42,0.06)] border border-slate-200/80 overflow-hidden relative">
+              {/* Signature KHQR Red Header + Diagonal Fold Cutout */}
+              <div className="relative h-[48px] bg-[#E1232E] flex items-center justify-center px-4">
+                {/* Centered bold KHQR wordmark */}
+                <span
+                  id="zyro-pro-title"
+                  className="text-white font-extrabold tracking-[0.14em] text-[1.12rem] leading-none select-none font-sans"
+                >
+                  KHQR
+                </span>
+
+                {/* Right live countdown circular progress ring */}
+                {countdown && (
+                  <div className="absolute right-3.5 top-1/2 -translate-y-1/2 flex items-center gap-1 text-white text-[0.74rem] font-bold tabular-nums">
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 18 18"
+                      className="-rotate-90"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        cx="9"
+                        cy="9"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="rgba(255,255,255,0.28)"
+                        strokeWidth="2"
+                      />
+                      <circle
+                        cx="9"
+                        cy="9"
+                        r={ringRadius}
+                        fill="none"
+                        stroke="#FFFFFF"
+                        strokeWidth="2"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                        strokeLinecap="round"
+                        className="transition-[stroke-dashoffset] duration-700 linear"
+                      />
+                    </svg>
+                    <span>{countdown.label}</span>
+                  </div>
+                )}
+
+                {/* Subtle diagonal red folded corner accent at bottom-right matching official KHQR style */}
+                <svg
+                  width="24"
+                  height="24"
+                  viewBox="0 0 24 24"
+                  className="absolute right-0 -bottom-[24px] text-[#E1232E] pointer-events-none"
+                  aria-hidden="true"
+                >
+                  <path d="M0 0 L24 0 L24 24 Z" fill="currentColor" />
+                </svg>
+              </div>
+
+              {/* Merchant & Plan Amount Section */}
+              <div className="px-5 pt-4 pb-3.5 text-left">
+                <div className="text-[0.72rem] font-semibold text-slate-500 tracking-wide">
+                  ZYROAI Pro ·{' '}
+                  {isKm
+                    ? activePlan.id === 'pro_1m'
+                      ? '1 ខែ'
+                      : activePlan.id === 'pro_6m'
+                        ? '6 ខែ'
+                        : '1 ឆ្នាំ'
+                    : activePlan.label}
+                </div>
+                <div className="mt-0.5 text-[1.48rem] sm:text-[1.6rem] font-extrabold text-[#0F172A] tracking-[-0.03em] leading-tight tabular-nums">
+                  {formatMoney(
+                    activeOrder.displayAmount ?? activeOrder.expectedAmount,
+                    activeOrder.displayCurrency ?? activeOrder.expectedCurrency
+                  )}
                 </div>
                 {activeOrder.conversionRate !== null &&
                   activeOrder.requestedAmount !== null &&
                   activeOrder.requestedCurrency !== null && (
-                    <p className="text-[0.78rem] text-[#4B5563] tabular-nums">
-                      Converted from {String(activeOrder.requestedAmount)}{' '}
-                      {activeOrder.requestedCurrency} (rate {String(activeOrder.conversionRate)})
-                    </p>
+                    <div className="mt-0.5 text-[0.68rem] text-slate-500 tabular-nums">
+                      {isKm ? 'បម្លែងពី' : 'From'} {String(activeOrder.requestedAmount)}{' '}
+                      {activeOrder.requestedCurrency} ({String(activeOrder.conversionRate)})
+                    </div>
                   )}
+              </div>
 
-                {safeQrSvgUrl && (
-                  <div className="rounded-2xl bg-white border border-[#E5E7EB] p-3 shadow-sm">
+              {/* Dashed Ticket Perforation Divider */}
+              <div className="border-t border-dashed border-slate-300/90 mx-0" />
+
+              {/* QR Display Area with Blur Overlay on Scanned / Expired */}
+              <div className="relative px-5 py-5 sm:py-6 flex items-center justify-center bg-white">
+                {safeQrSvgUrl ? (
+                  <div
+                    className={`w-[220px] sm:w-[236px] aspect-square overflow-hidden flex items-center justify-center transition-all duration-300 ${
+                      isScanned || isExpired ? 'blur-[7px] scale-[0.96] opacity-40 select-none' : ''
+                    }`}
+                  >
                     <img
                       src={safeQrSvgUrl}
                       alt="ABA KHQR payment code"
                       referrerPolicy="no-referrer"
-                      className="w-60 h-auto mx-auto"
+                      className="w-full h-full object-contain"
                     />
                   </div>
-                )}
-
-                {countdown && (
-                  <div className="inline-flex items-center gap-1.5 text-[0.84rem] font-semibold text-[#0369A1] tabular-nums">
-                    <Clock className="w-4 h-4" aria-hidden="true" />
+                ) : (
+                  <div className="w-[216px] aspect-square rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex flex-col items-center justify-center gap-2 text-slate-500 text-[0.76rem] p-4 text-center">
+                    <QrCode className="w-10 h-10 text-slate-400" aria-hidden="true" />
                     <span>
-                      {countdown === '0:00' ? 'QR expired — generate a new code' : `Expires in ${countdown}`}
+                      {isKm ? 'សូមបើកផ្ទាំងទូទាត់ខាងក្រោម' : 'Open hosted checkout below'}
                     </span>
                   </div>
                 )}
 
-                <p className="text-[0.82rem] text-[#4B5563] max-w-sm leading-[1.5]">
-                  Waiting for KHQRPay server webhook confirmation. Your account upgrades automatically once payment completes.
-                </p>
+                {/* Frosted Blurred Scanned Overlay */}
+                {isScanned && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
+                    <div className="rounded-2xl bg-white/92 backdrop-blur-md border border-slate-200 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] px-4 py-3.5 text-center flex flex-col items-center gap-1.5 max-w-[205px]">
+                      <div className="w-9 h-9 rounded-full bg-[#FEF3C7] text-[#D97706] flex items-center justify-center">
+                        <Loader2 className="w-4.5 h-4.5 animate-spin" aria-hidden="true" />
+                      </div>
+                      <div className="text-[0.95rem] font-extrabold text-[#0F172A]">
+                        {isKm ? 'បានស្កេន' : 'Scanned'}
+                      </div>
+                      <div className="text-[0.7rem] font-medium text-slate-600 leading-[1.4]">
+                        {isKm ? 'កំពុងរង់ចាំការផ្ទៀងផ្ទាត់…' : 'Waiting for verification…'}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                  {safeCheckoutUrl && (
-                    <a
-                      href={safeCheckoutUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="h-10 px-4 rounded-xl border border-[#D1D5DB] bg-white hover:bg-[#F9FAFB] text-[0.84rem] font-semibold text-[#0F172A] inline-flex items-center gap-1.5 whitespace-nowrap"
-                    >
-                      <span>Open Hosted Checkout</span>
-                      <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-                    </a>
-                  )}
-                  <button
-                    type="button"
-                    onClick={resetCheckout}
-                    className="h-10 px-4 rounded-xl border border-[#D1D5DB] bg-white hover:bg-[#F9FAFB] text-[0.84rem] font-semibold text-[#0F172A] cursor-pointer whitespace-nowrap"
-                  >
-                    Choose Different Plan
-                  </button>
-                </div>
+                {/* Expired Overlay */}
+                {isExpired && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center p-4">
+                    <div className="rounded-2xl bg-white/95 backdrop-blur-md border border-rose-200 shadow-[0_14px_34px_-12px_rgba(15,23,42,0.22)] px-4 py-3.5 text-center flex flex-col items-center gap-2 max-w-[205px]">
+                      <div className="text-[0.9rem] font-extrabold text-[#991B1B]">
+                        {isKm ? 'QR ផុតកំណត់' : 'QR Expired'}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => void handleCheckout(activeOrder.planId)}
+                        className="h-8 px-3.5 rounded-full bg-[#E1232E] hover:bg-[#C81B25] text-white text-[0.76rem] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{isKm ? 'បង្កើត QR ថ្មី' : 'New QR'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
+
+            {/* Frosted Caption Pill Beneath QR Card */}
+            <div className="px-3.5 py-1.5 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/70 text-[0.74rem] sm:text-[0.8rem] font-medium text-slate-600 text-center">
+              {isKm
+                ? 'ស្កេនតាមកម្មវិធីធនាគារណាមួយនៅកម្ពុជា'
+                : 'Scan with any banking app in Cambodia'}
+            </div>
+
+            {/* Compact Save QR Image Pill Button */}
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {safeQrSvgUrl && !isExpired && (
+                <button
+                  type="button"
+                  disabled={savingQr}
+                  onClick={() => void handleSaveQr()}
+                  className="h-9 px-4 rounded-full bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-[0_6px_18px_-8px_rgba(15,23,42,0.16)] hover:bg-white hover:border-slate-300 text-[0.78rem] sm:text-[0.82rem] font-semibold text-[#0F172A] inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-slate-600" aria-hidden="true" />
+                  <span>{isKm ? 'រក្សាទុករូបភាព QR' : 'Save QR Image'}</span>
+                </button>
+              )}
+
+              {safeCheckoutUrl && (
+                <a
+                  href={safeCheckoutUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="h-9 px-3.5 rounded-full bg-white/85 backdrop-blur-md border border-slate-200/80 hover:bg-white text-[0.76rem] font-semibold text-slate-600 hover:text-[#0F172A] inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <span>{isKm ? 'បើកតំណទូទាត់' : 'Checkout Link'}</span>
+                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={resetCheckout}
+              className="text-[0.74rem] font-semibold text-slate-500 hover:text-[#0F172A] transition-colors cursor-pointer pt-0.5"
+            >
+              {isKm ? 'ជ្រើសកញ្ចប់ផ្សេង' : 'Choose a different plan'}
+            </button>
           </div>
         )}
       </main>

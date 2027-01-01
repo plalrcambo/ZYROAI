@@ -449,7 +449,9 @@ test('extra: payment.scanned never fulfils an order', async () => {
     const res = await postWebhook(srv.url, raw, signKhqrWebhookPayload(raw, SECRET, NOW_SEC));
     assert.equal(res.status, 200);
     assert.equal(res.body.outcome, 'ignored_event_type');
-    assert.equal((await store.getOrderById('ord_test_1'))?.status, 'pending');
+    const updated = await store.getOrderById('ord_test_1');
+    assert.equal(updated?.status, 'pending');
+    assert.ok(Boolean(updated?.scannedAt), 'expected scannedAt to be recorded on payment.scanned');
   } finally {
     await srv.close();
   }

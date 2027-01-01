@@ -63,6 +63,7 @@ export interface StoredOrder {
   displayAmount: number | string | null;
   displayCurrency: string | null;
   expiresAt: string | null;
+  scannedAt?: string | null;
   latePayment: boolean;
   manualReviewReason: string | null;
   idempotencyKey: string;
@@ -156,6 +157,7 @@ export interface PaymentStore {
   getOrderById(orderId: string): Promise<StoredOrder | null>;
   getOrderByPaymentId(paymentId: string): Promise<StoredOrder | null>;
   setOrderStatus(orderId: string, status: OrderStatus, reason?: string | null): Promise<StoredOrder | null>;
+  markOrderScanned(orderId: string, scannedAt?: string): Promise<StoredOrder | null>;
   listManualReviewEvents(): Promise<WebhookEventRecord[]>;
   getProcessedEvent(eventId: string): Promise<WebhookEventRecord | null>;
   commitWebhookEventAtomic(input: PaymentEventCommitInput): Promise<PaymentEventCommitResult>;
@@ -523,6 +525,19 @@ export class FilePaymentStore implements PaymentStore {
     });
   }
 
+  async markOrderScanned(orderId: string, scannedAt?: string): Promise<StoredOrder | null> {
+    return this.withLock(() => {
+      const order = this.snapshot.orders[orderId];
+      if (!order) return null;
+      if (order.status !== 'pending' || order.scannedAt) return { ...order };
+      const now = scannedAt ?? new Date().toISOString();
+      order.scannedAt = now;
+      order.updatedAt = now;
+      this.persistAtomic(this.snapshot);
+      return { ...order };
+    });
+  }
+
   async listManualReviewEvents(): Promise<WebhookEventRecord[]> {
     return Object.values(this.snapshot.processedEvents).filter(
       (ev) => ev.outcome === 'manual_review'
@@ -647,8 +662,16 @@ export class FilePaymentStore implements PaymentStore {
         } else {
           outcome = 'expired_recorded';
         }
+      } else if (input.eventType === 'payment.scanned') {
+        // Record scan signal for UI feedback ONLY — NEVER fulfil or activate Pro on scan
+        order = findOrder();
+        if (order && order.status === 'pending' && !order.scannedAt) {
+          order.scannedAt = now;
+          order.updatedAt = now;
+        }
+        outcome = 'ignored_event_type';
       } else {
-        // payment.scanned and any other non-completion event NEVER fulfil an order
+        // Any other non-completion event NEVER fulfils an order
         outcome = 'ignored_event_type';
       }
 
